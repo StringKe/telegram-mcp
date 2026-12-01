@@ -1,0 +1,21 @@
+import { describe, expect, test } from 'bun:test';
+
+import { muteUntil } from './dialogs.ts';
+
+describe('免打扰时刻', () => {
+    test('forever 与带时区的未来时刻换成 unix 秒', () => {
+        expect(muteUntil('forever')).toBe(2_147_483_647);
+        expect(muteUntil('2037-01-01T00:00:00Z')).toBe(Date.parse('2037-01-01T00:00:00Z') / 1000);
+        expect(muteUntil('2037-01-01T08:00:00+08:00')).toBe(Date.parse('2037-01-01T00:00:00Z') / 1000);
+    });
+
+    test('超出 int32 的时刻按 forever', () => {
+        expect(muteUntil('2100-01-01T00:00:00Z')).toBe(2_147_483_647);
+    });
+
+    test('不带时区、格式不对或已过去的时刻被拒', () => {
+        for (const value of ['2999-01-01T00:00:00', 'tomorrow', '2000-01-01T00:00:00Z']) {
+            expect(muteUntil(value)).toMatchObject({ _tag: 'InvalidInput' });
+        }
+    });
+});

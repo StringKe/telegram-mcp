@@ -1,0 +1,14 @@
+{
+    "name": "telegram-mcp",
+    "description": "Claude Code plugin that gives Claude your own Telegram account: read, search, send, forum topics and reply watching",
+    "owner": { "name": "stringke", "url": "https://github.com/stringke" },
+    "plugins": [
+        {
+            "name": "telegram-mcp",
+            "source": "./",
+            "description": "Read, search, send and watch Telegram chats, topics and replies through a local MCP daemon",
+            "category": "communication",
+            "tags": ["telegram", "mcp", "messaging"]
+        }
+    ]
+}

@@ -1,0 +1,41 @@
+import { Effect, Layer, ManagedRuntime } from 'effect';
+
+import { Telegram } from './client.ts';
+import { credentials, Settings } from './config.ts';
+import { Inbox } from './inbox.ts';
+import { describe, log } from './log.ts';
+import { createApp } from './server.ts';
+
+const runtime = ManagedRuntime.make(Telegram.layer.pipe(Layer.provideMerge(Inbox.layer), Layer.provideMerge(Settings.layer)));
+
+try {
+    const { settings, session, inbox } = await runtime.runPromise(Effect.all({ settings: Settings, session: Telegram, inbox: Inbox }));
+    // 端口兼作单实例锁：先占住端口再打开会话。Elysia 默认 reusePort，会让第二个 daemon 也绑上同一端口，必须关掉。
+    const app = createApp({ session, inbox, downloads: settings.paths.downloads }).listen({ hostname: '127.0.0.1', port: settings.port, reusePort: false });
+
+    log('info', 'daemon 已启动', { url: `http://127.0.0.1:${settings.port}`, state_dir: settings.paths.stateDir });
+    void session.start(() => runtime.runPromise(credentials));
+
+    let stopping = false;
+
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+        process.on(signal, () => {
+            if (stopping) {
+                return;
+            }
+
+            stopping = true;
+            log('info', '收到停机信号', { signal });
+            void Promise.resolve()
+                .then(() => app.stop())
+                .catch((error: unknown) => log('warning', '停止 HTTP 服务失败', { detail: describe(error) }))
+                .finally(() => runtime.dispose())
+                .catch((error: unknown) => log('warning', '释放 Telegram 会话失败', { detail: describe(error) }))
+                .finally(() => process.exit(0));
+        });
+    }
+} catch (error) {
+    log('error', '启动失败', { detail: describe(error) });
+    await runtime.dispose();
+    process.exit(1);
+}
