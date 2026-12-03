@@ -23,7 +23,12 @@ export const messageIdsArg = z.array(messageIdArg).min(1).max(100).describe('消
 
 export const limitArg = (fallback: number, max: number) => z.number().int().min(1).max(max).default(fallback).describe(`条数，默认 ${fallback}，最多 ${max}`);
 
-export const parseModeArg = z.enum(['plain', 'markdown', 'html']).default('plain').describe('文本格式：plain 原样发送，markdown 或 html 按 Telegram 的写法解析');
+export const parseModeArg = z
+    .enum(['plain', 'markdown', 'html'])
+    .default('plain')
+    .describe(
+        '文本格式。plain 原样发送，普通 emoji 直接写在文本里。html 按 Telegram Bot API 的写法，换行原样保留：<b>粗体</b> <i>斜体</i> <u>下划线</u> <s>删除线</s> <tg-spoiler>剧透</tg-spoiler> <code>代码</code> <pre language="ts">代码块</pre> <blockquote>引用</blockquote> <blockquote expandable>可折叠引用</blockquote> <a href="https://…">链接</a> <a href="tg://user?id=123">提及</a> <tg-emoji emoji-id="5368324170671202286">👍</tg-emoji>（会员自定义表情，要账号有 Premium）。标签写错、没闭合或不认得时拒绝，字面的 < 写成 &lt;。markdown：**粗体** __斜体__ --下划线-- ~~删除线~~ ||剧透|| `代码` [链接](https://…) [👍](tg://emoji?id=5368324170671202286)，行首缩进会被去掉，要缩进用 html。get_messages 传 text_format: html 能拿到现有消息的这种写法',
+    );
 
 export const toId = (id: string): number => Number(id);
 

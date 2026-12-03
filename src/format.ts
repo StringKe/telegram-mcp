@@ -2,7 +2,14 @@ import { Dialog, getMarkedPeerId, type Message, type Peer, type PeerSender, type
 
 export type PeerView = Readonly<{ id: string; type: string; name: string; username: string | null }>;
 
-export type MediaView = Readonly<{ type: string; file_name: string | null; mime_type: string | null; file_size: number | null }>;
+export type MediaView = Readonly<{
+    type: string;
+    file_name: string | null;
+    mime_type: string | null;
+    file_size: number | null;
+    /** 骰子类动画表情的结果，只有 type 为 dice 时有。 */
+    dice?: Readonly<{ emoji: string; value: number }>;
+}>;
 
 export type MessageView = Readonly<{
     id: string;
@@ -22,6 +29,8 @@ export type MessageView = Readonly<{
     topic_id?: string | null;
     forward: Readonly<{ from: string; from_id: string | null; date: string; from_message_id: string | null }> | null;
     media: MediaView | null;
+    /** 还没发出的定时消息：id 属于定时消息队列，用 list_scheduled、delete_scheduled 管理，不能拿去 edit_message 或 delete_messages。 */
+    scheduled?: true;
 }>;
 
 const PREVIEW_LENGTH = 200;
@@ -58,6 +67,7 @@ export function toMessage(message: Message): MessageView {
         topic_id: topicOf(message, thread),
         forward: forward === null ? null : { from: forward.sender.displayName, from_id: senderId(forward.sender), date: forward.date.toISOString(), from_message_id: forward.fromMessageId === null ? null : String(forward.fromMessageId) },
         media: toMedia(message),
+        ...(message.isScheduled ? { scheduled: true as const } : {}),
     };
 }
 
@@ -92,6 +102,7 @@ function toMedia(message: Message): MediaView | null {
         file_name: 'fileName' in media ? media.fileName : null,
         mime_type: 'mimeType' in media ? media.mimeType : null,
         file_size: 'fileSize' in media ? (media.fileSize ?? null) : null,
+        ...(media.type === 'dice' ? { dice: { emoji: media.emoji, value: media.value } } : {}),
     };
 }
 

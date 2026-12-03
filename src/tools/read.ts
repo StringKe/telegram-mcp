@@ -1,11 +1,13 @@
-import type { Message } from '@mtcute/bun';
+import type { Message, TelegramClient } from '@mtcute/bun';
 import { Effect } from 'effect';
 import { z } from 'zod';
 
 import { parseChat } from '../chat.ts';
 import { InvalidInput } from '../errors.ts';
 import { folderMatchers, hasUnread, toDialog, type DialogView } from '../format.ts';
-import { chatArg, chatIdOf, limitArg, messageIdArg, messageIdsArg, respond, toId, topicIdArg, withChat, withTopics, type Register } from './common.ts';
+import { toHtml } from '../rich-text.ts';
+import type { NamedMessage } from '../topics.ts';
+import { chatArg, chatIdOf, limitArg, messageIdArg, messageIdsArg, respond, toId, topicIdArg, withChat, withTopics, type Register, type ToolContext } from './common.ts';
 import { forumId } from './topics.ts';
 
 const MESSAGE_FIELDS = '有 id、发送者、时刻（UTC）、文本、回复的消息 id、转发来源、媒体类型与文件名大小、是否编辑过、是否我发的，开了话题的群里另有话题 id（topic_id）与话题名（topic_name）';
@@ -68,35 +70,36 @@ export const registerReadTools: Register = (server, context) => {
                 limit: limitArg(30, 100),
                 before_id: messageIdArg.optional().describe('只要 id 小于它的消息'),
                 after_id: messageIdArg.optional().describe('只要 id 大于它的消息'),
+                text_format: textFormatArg,
             }),
         },
-        async ({ chat, topic_id, limit, before_id, after_id }) =>
+        async ({ chat, topic_id, limit, before_id, after_id, text_format }) =>
             respond(
                 withChat(context, 'read', chat, async (tg, peer) => {
                     const after = after_id === undefined ? {} : { minId: toId(after_id) };
 
                     if (topic_id === undefined) {
-                        return { messages: await withTopics(context, tg, await tg.getHistory(peer, { limit, ...after, ...(before_id === undefined ? {} : { maxId: toId(before_id) }) })) };
+                        return { messages: await readable(context, tg, await tg.getHistory(peer, { limit, ...after, ...(before_id === undefined ? {} : { maxId: toId(before_id) }) }), text_format) };
                     }
 
                     await forumId(tg, peer);
                     // 按话题取走 messages.search，它的 max_id 不按 id 截断，翻页用 offset_id。
                     const messages = await tg.searchMessages({ chatId: peer, threadId: Number(topic_id), limit, ...after, ...(before_id === undefined ? {} : { offset: toId(before_id) }) });
 
-                    return { messages: await withTopics(context, tg, messages) };
+                    return { messages: await readable(context, tg, messages, text_format) };
                 }),
             ),
     );
 
     server.registerTool(
         'get_messages',
-        { description: '按 id 取一个会话里的消息，取不到的 id 列在 missing_ids', inputSchema: z.object({ chat: chatArg, ids: messageIdsArg }) },
-        async ({ chat, ids }) =>
+        { description: '按 id 取一个会话里的消息，取不到的 id 列在 missing_ids', inputSchema: z.object({ chat: chatArg, ids: messageIdsArg, text_format: textFormatArg }) },
+        async ({ chat, ids, text_format }) =>
             respond(
                 withChat(context, 'read', chat, async (tg, peer) => {
                     const found = await tg.getMessages(peer, ids.map(toId));
 
-                    return { messages: await withTopics(context, tg, present(found)), missing_ids: ids.filter((_, index) => (found[index] ?? null) === null) };
+                    return { messages: await readable(context, tg, present(found), text_format), missing_ids: ids.filter((_, index) => (found[index] ?? null) === null) };
                 }),
             ),
     );
@@ -180,6 +183,17 @@ export const registerReadTools: Register = (server, context) => {
         },
     );
 };
+
+const textFormatArg = z
+    .enum(['plain', 'html'])
+    .default('plain')
+    .describe('text 的写法：plain 是纯文字；html 带上粗体、链接地址、引用、会员表情等格式（Telegram Bot API 写法），可以改完后用 parse_mode: html 原样发回');
+
+async function readable(context: ToolContext, tg: TelegramClient, messages: readonly Message[], format: 'plain' | 'html'): Promise<NamedMessage[]> {
+    const views = await withTopics(context, tg, messages);
+
+    return format === 'plain' ? views : views.map((view, index) => ({ ...view, text: toHtml(messages[index]?.textWithEntities ?? { text: view.text }) }));
+}
 
 function present(messages: readonly (Message | null)[]): Message[] {
     return messages.filter((message): message is Message => message !== null);

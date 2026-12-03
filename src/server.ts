@@ -7,6 +7,8 @@ import type { ToolContext } from './tools/common.ts';
 import { registerDialogTools } from './tools/dialogs.ts';
 import { registerFileTools } from './tools/files.ts';
 import { registerFolderTools } from './tools/folders.ts';
+import { registerMediaTools } from './tools/media.ts';
+import { registerProfileTools } from './tools/profile.ts';
 import { registerReadTools } from './tools/read.ts';
 import { registerTopicTools } from './tools/topics.ts';
 import { registerWriteTools } from './tools/write.ts';
@@ -18,9 +20,9 @@ export const MCP_PATH = '/mcp';
 const notFound = (): Response => Response.json({ error: { code: 'NOT_FOUND', message: `只有 ${HEALTH_PATH}、${MCP_PATH} 与 ${WATCH_PATH}（WebSocket）` } }, { status: 404 });
 
 export function buildMcpServer(context: ToolContext): McpServer {
-    const server = new McpServer({ name: 'telegram', version: '1.0.0' });
+    const server = new McpServer({ name: 'telegram', version: '0.2.0' });
 
-    for (const register of [registerReadTools, registerTopicTools, registerChatTools, registerWriteTools, registerFileTools, registerFolderTools, registerDialogTools]) {
+    for (const register of [registerReadTools, registerTopicTools, registerChatTools, registerWriteTools, registerFileTools, registerFolderTools, registerDialogTools, registerProfileTools, registerMediaTools]) {
         register(server, context);
     }
 

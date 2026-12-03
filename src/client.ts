@@ -67,6 +67,13 @@ export class Session {
         };
     }
 
+    /** 改了自己的资料后刷新 /health 里的账号名与用户名。 */
+    refreshAccount(me: Readonly<{ id: number; displayName: string; username: string | null }>): void {
+        if (this.#state.kind === 'ready') {
+            this.#state = { kind: 'ready', account: { id: String(me.id), name: me.displayName, username: me.username } };
+        }
+    }
+
     /** 已连上且补收追平：inbox 里没有还在路上的旧消息。 */
     get steady(): boolean {
         return this.#state.kind === 'ready' && this.#catchup.steady;

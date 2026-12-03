@@ -28,7 +28,11 @@ Before writing anything to send, read the user's personal guide if it exists: `v
 - Send a file with `send_file`; keep its caption to one short sentence and send anything longer as a separate text message.
 - "Send it to X" means a private chat with X, not a group.
 - Always confirm with the user before leaving a chat, deleting messages, adding members, forwarding, joining a chat or changing folders and archive state: these change the user's account everywhere.
+- Change a group's or channel's name, description, public username or photo with `update_chat_profile`, and the user's own name, bio, username or photo with `update_my_profile`. Pass only the fields to change, and confirm the exact new values with the user first: everyone sees them, and a username given up can be taken by someone else. If the error carries `applied`, those fields already changed; retry only the rest.
 - Fix a wrong message with `edit_message` instead of sending a correction.
+- Formatting: plain emoji go straight into the text. `parse_mode: html` (Bot API syntax, newlines and indentation kept) covers bold, italic, underline, strikethrough, spoilers, code, quotes, links, mentions and Premium custom emoji (`<tg-emoji>`); `markdown` covers the same (custom emoji as `[👍](tg://emoji?id=…)`) but drops indentation at the start of lines. Unknown or unclosed html tags are rejected; write a literal `<` as `&lt;`. Pass `keep_line_breaks: true` only for one-item-per-line layouts such as channel posts and announcements.
+- To change a link or a few words in an existing post, use `edit_message` with `replace`: the rest of the text, emoji, line breaks and formatting stay as they are. To rewrite a post, read it with `get_messages` and `text_format: html`, edit that html, and send it back with `parse_mode: html` (plus `keep_line_breaks: true` when the post has one item per line).
+- Stickers, dice and polls have their own tools: `send_sticker`, `send_dice`, `send_poll`. `schedule` on the send tools makes a scheduled message (the result has `scheduled: true`); confirm the time with the user like the text. List or cancel scheduled messages with `list_scheduled` and `delete_scheduled`; their ids do not work with `edit_message` or `delete_messages`.
 
 ## Writing
 

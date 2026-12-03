@@ -9,6 +9,7 @@ const TOOLS = [
     'create_folder',
     'delete_folder',
     'delete_messages',
+    'delete_scheduled',
     'download_media',
     'edit_message',
     'forward_messages',
@@ -22,6 +23,7 @@ const TOOLS = [
     'leave_chat',
     'list_dialogs',
     'list_folders',
+    'list_scheduled',
     'list_topics',
     'mark_read',
     'mark_unread',
@@ -31,13 +33,18 @@ const TOOLS = [
     'reorder_folders',
     'resolve',
     'search_messages',
+    'send_dice',
     'send_file',
     'send_message',
+    'send_poll',
     'send_reaction',
+    'send_sticker',
     'sync_now',
     'unarchive_chats',
     'unmute_chat',
+    'update_chat_profile',
     'update_folder',
+    'update_my_profile',
 ];
 
 const daemon = testApp();
@@ -78,7 +85,50 @@ describe('MCP over HTTP', () => {
         const content: { text: string }[] = Array.isArray(call.body.result?.['content']) ? call.body.result['content'] : [];
 
         expect(call.body.result?.['isError']).toBe(true);
-        expect(JSON.parse(content[0]?.text ?? '{}')).toEqual({ error: { code: 'INVALID_INPUT', message: '段内不手动换行，分段用空行，并列几点一点一行' } });
+        expect(JSON.parse(content[0]?.text ?? '{}')).toEqual({ error: { code: 'INVALID_INPUT', message: '段内不手动换行，分段用空行，并列几点一点一行；频道帖、公告这类每行一项的排版传 keep_line_breaks: true' } });
+    });
+
+    test.each(['send_message', 'edit_message'])('%s 传 keep_line_breaks 时放过段内换行，走到登录检查', async (name) => {
+        const call = await rpc('tools/call', { name, arguments: { chat: 'me', id: '1', text: '第一句\n🔗 https://example.com', keep_line_breaks: true } }, { 'mcp-protocol-version': '2025-06-18' });
+        const content: { text: string }[] = Array.isArray(call.body.result?.['content']) ? call.body.result['content'] : [];
+
+        expect(JSON.parse(content[0]?.text ?? '{}')).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
+    });
+
+    test.each([
+        ['edit_message', { chat: 'me', id: '1' }, 'text 与 replace 要传且只传一个'],
+        ['edit_message', { chat: 'me', id: '1', text: 'a', replace: [{ find: 'a', replace: 'b' }] }, 'text 与 replace 要传且只传一个'],
+        ['send_message', { chat: 'me', text: 'a', quote: 'b' }, 'quote 要和 reply_to_id 一起传'],
+        ['send_message', { chat: 'me', text: 'a', schedule: '2000-01-01T00:00:00Z' }, 'schedule 必须是未来的时刻：2000-01-01T00:00:00Z'],
+        ['send_file', { chat: 'me' }, 'path 与 paths 要传且只传一个'],
+        ['send_file', { chat: 'me', path: '/tmp/a.jpg', spoiler: true, as_document: true }, '剧透遮罩不能用在按文件发送上，去掉 as_document 或 spoiler'],
+        ['send_file', { chat: 'me', paths: ['/tmp/a.jpg', '/tmp/b.jpg'], effect: '🎉' }, '相册不支持消息特效'],
+        ['send_message', { chat: 'me', text: '<div>x</div>', parse_mode: 'html' }, '不支持 <div> 标签，支持的有 b i u s tg-spoiler code pre blockquote a tg-emoji tg-time br；要显示字面的 < 写成 &lt;'],
+        ['send_message', { chat: 'me', text: 'a'.repeat(4097) }, '去掉格式标记后有 4097 字，超过 4096 字的上限'],
+        ['send_file', { chat: 'me', path: '/nonexistent/telegram-mcp.png' }, '本机没有这个文件：/nonexistent/telegram-mcp.png'],
+        ['send_sticker', { chat: 'me' }, 'path 与 set 要传且只传一个'],
+        ['send_sticker', { chat: 'me', path: '/tmp/a.webm' }, '贴纸文件只支持 .webp（静态）和 .tgs（动画）：/tmp/a.webm'],
+        ['send_sticker', { chat: 'me', set: 'HotCherry', emoji: '😀', index: 0 }, 'emoji 与 index 只传一个'],
+        ['send_poll', { chat: 'me', question: 'q', options: ['a', 'b'], correct: 2 }, 'correct 是 2，但只有 2 个选项'],
+        ['send_poll', { chat: 'me', question: 'q', options: ['a', 'a'] }, '选项不能重复'],
+    ])('%s 的参数问题在连 Telegram 之前拒绝：%j', async (name, args, message) => {
+        const call = await rpc('tools/call', { name, arguments: args }, { 'mcp-protocol-version': '2025-06-18' });
+        const content: { text: string }[] = Array.isArray(call.body.result?.['content']) ? call.body.result['content'] : [];
+
+        expect(JSON.parse(content[0]?.text ?? '{}')).toEqual({ error: { code: 'INVALID_INPUT', message } });
+    });
+
+    test.each([
+        ['update_chat_profile', { chat: 'me' }, '至少传一个要改的字段'],
+        ['update_my_profile', {}, '至少传一个要改的字段'],
+        ['update_my_profile', { photo: '/tmp/a.jpg', remove_photo: true }, 'photo 与 remove_photo 只能传一个'],
+        ['update_chat_profile', { chat: 'me', photo: '/nonexistent/telegram-mcp-avatar.jpg' }, '本机没有这个文件：/nonexistent/telegram-mcp-avatar.jpg'],
+    ])('%s 的参数问题在连 Telegram 之前拒绝：%j', async (name, args, message) => {
+        const call = await rpc('tools/call', { name, arguments: args }, { 'mcp-protocol-version': '2025-06-18' });
+        const content: { text: string }[] = Array.isArray(call.body.result?.['content']) ? call.body.result['content'] : [];
+
+        expect(call.body.result?.['isError']).toBe(true);
+        expect(JSON.parse(content[0]?.text ?? '{}')).toEqual({ error: { code: 'INVALID_INPUT', message } });
     });
 
     test('/health 报未登录', async () => {

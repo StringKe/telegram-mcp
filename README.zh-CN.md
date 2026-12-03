@@ -97,8 +97,8 @@ skill 可以把 `skills/telegram` 链进 `~/.claude/skills/telegram`。
 | `get_me` | 当前账号 |
 | `list_dialogs` | 会话列表：类型、标题、用户名、未读数、最后一条消息摘要与时刻、置顶、静音与静音到何时、是否归档、所在文件夹 id；可只看未读或某个文件夹 |
 | `list_topics` | 开了话题的超级群里的话题：id、名称、图标、是否关闭 / 置顶 / 隐藏、未读数与未读 @ 数、最后一条消息摘要与时刻 |
-| `get_history` | 一个会话的历史消息，从新到旧，`before_id` / `after_id` 翻页；`topic_id` 只取一个话题 |
-| `get_messages` | 按 id 取消息 |
+| `get_history` | 一个会话的历史消息，从新到旧，`before_id` / `after_id` 翻页；`topic_id` 只取一个话题；`text_format: html` 时带格式 |
+| `get_messages` | 按 id 取消息；`text_format: html` 时给出带格式的 html，可改后原样发回 |
 | `search_messages` | 按关键词搜，可限会话、话题与发送人；不限会话时全局搜 |
 | `get_new_messages` | daemon 收到的新消息、编辑与删除事件，按 cursor 增量取；`source` 为 `live`（实时收到）或 `catchup`（醒来补收）；`topic_id` 只取一个话题 |
 | `sync_now` | 立即对账一次，把漏掉的新消息补进 inbox，返回补收统计 |
@@ -106,12 +106,16 @@ skill 可以把 `skills/telegram` 链进 `~/.claude/skills/telegram`。
 | `get_chat_members` | 群成员 |
 | `add_chat_members` | 以本人身份把用户或机器人加进群，只加普通成员，返回没加进去的成员 |
 | `resolve` | 把用户名、手机号、链接解析成会话 |
-| `send_message` | 发文本，支持 markdown / html、回复、发到话题、静默、关链接预览 |
-| `edit_message` | 改自己发的消息 |
+| `send_message` | 发文本：markdown / html 富文本（粗体、链接、引用块、剧透、会员表情等）、回复并引用原文一段、发到话题、静默、定时、链接预览开关与位置、私聊消息特效；`keep_line_breaks` 保留段内换行 |
+| `edit_message` | 改自己发的消息或媒体说明：`text` 整条换，`replace` 只换指定文字或链接地址，其余格式不动 |
 | `delete_messages` | 删除消息，默认对所有人删除 |
 | `forward_messages` | 转发消息 |
 | `mark_read` | 标为已读 |
-| `send_file` | 发本机文件，可回复、发到话题 |
+| `send_file` | 发本机文件或 2 到 10 个文件的相册，说明文字可带格式、可放在媒体上方，可剧透遮罩、回复、发到话题、静默、定时、私聊消息特效 |
+| `send_sticker` | 发贴纸：本机贴纸文件，或贴纸包里按 emoji / 序号选一张 |
+| `send_dice` | 发骰子、飞镖、篮球等随机动画表情 |
+| `send_poll` | 在群或频道发投票或测验 |
+| `list_scheduled` / `delete_scheduled` | 列出或取消一个会话里还没发出的定时消息 |
 | `download_media` | 下载消息里的文件，默认存到 `~/Downloads/telegram/` |
 | `send_reaction` | 表情回应 |
 | `pin_message` | 置顶或取消置顶会话里的一条消息 |
@@ -126,6 +130,8 @@ skill 可以把 `skills/telegram` 链进 `~/.claude/skills/telegram`。
 | `mark_unread` | 给会话打上或去掉「未读」标记 |
 | `join_chat` | 用用户名、公开链接或邀请链接加入群或频道 |
 | `leave_chat` | 以本人身份退出群或频道，调用前先得到用户确认 |
+| `update_chat_profile` | 改群、超级群或频道的名称、简介、公开用户名、头像，需要管理员权限，调用前先得到用户确认 |
+| `update_my_profile` | 改自己账号的名字、姓氏、简介、用户名、头像，调用前先得到用户确认 |
 
 ### 话题
 
@@ -135,9 +141,9 @@ skill 可以把 `skills/telegram` 链进 `~/.claude/skills/telegram`。
 - 话题名缓存在 daemon 进程里：`list_topics` 时整群刷新，新消息到达与读消息时补缓存里没有的，超过一天的下次用到时重取，改名的服务消息到达时立即更新。daemon 重启后缓存清空，用到时再取。取不到名字时 `topic_name` 为 null，消息照常返回，日志记一行警告。
 - `get_history` 与 `search_messages` 带 `topic_id` 时走 Telegram 的话题内搜索（`messages.search` 的 `top_msg_id`），`before_id` 按 offset 翻页。
 - `get_new_messages` 带 `topic_id` 时只给这个话题的新消息与编辑，不含删除事件；早于 `topic_id` 入库的事件按 `thread_id` 认，General 里的这类旧事件认不出。
-- `send_message` 与 `send_file` 带 `topic_id` 时发到这个话题，发到 General 不带回复头。先核对这个群开了话题、话题存在。同时给 `reply_to_id` 时回复那条消息，那条消息不在这个话题里就拒绝。
+- `send_message`、`send_file`、`send_sticker`、`send_dice`、`send_poll` 带 `topic_id` 时发到这个话题，发到 General 不带回复头。先核对这个群开了话题、话题存在。同时给 `reply_to_id` 时回复那条消息，那条消息不在这个话题里就拒绝。
 
-失败时工具回 `isError`，正文是 `{"error": {"code", "message", "retry_after_seconds"?}}`：`code` 是 Telegram 的原始错误码（如 `PEER_ID_INVALID`、`CHAT_WRITE_FORBIDDEN`、`FLOOD_WAIT_30`）或本服务的 `NOT_LOGGED_IN`、`INVALID_INPUT`、`TELEGRAM_UNREACHABLE`、`OUTCOME_UNKNOWN`。`OUTCOME_UNKNOWN` 表示写操作已发出但没收到结果，重发前先查一下是否已经生效。
+失败时工具回 `isError`，正文是 `{"error": {"code", "message", "retry_after_seconds"?, "applied"?}}`：`code` 是 Telegram 的原始错误码（如 `PEER_ID_INVALID`、`CHAT_WRITE_FORBIDDEN`、`FLOOD_WAIT_30`）或本服务的 `NOT_LOGGED_IN`、`INVALID_INPUT`、`TELEGRAM_UNREACHABLE`、`OUTCOME_UNKNOWN`。`OUTCOME_UNKNOWN` 表示写操作已发出但没收到结果，重发前先查一下是否已经生效。`update_chat_profile` 与 `update_my_profile` 分几步改，中途失败时 `applied` 列出已经改好的字段，`code` 与 `message` 说的是失败的那一步。
 
 ## 盯新消息
 

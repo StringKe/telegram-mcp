@@ -1,6 +1,6 @@
 {
     "name": "telegram-mcp",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "A local daemon that lets Claude Code read, search, send and watch your own Telegram account over MCP",
     "license": "MIT",
     "private": true,
