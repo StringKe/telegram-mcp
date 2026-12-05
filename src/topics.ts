@@ -18,6 +18,7 @@ export const topicIdOf = (message: MessageView): string | null => (message.topic
 export class Topics {
     readonly #names = new Map<string, Entry>();
     readonly #fetching = new Map<string, Promise<void>>();
+    readonly #generation = new Map<string, number>();
     readonly #now: () => number;
 
     constructor(now: () => number = Date.now) {
@@ -36,6 +37,15 @@ export class Topics {
 
     rename(chatId: string, topicId: string, title: string): void {
         this.#names.set(key(chatId, topicId), { title, at: this.#now() });
+    }
+
+    /** 话题被删后丢掉它的名字，也不再等正在取的结果，下次用到时重取。 */
+    forget(chatId: string, topicId: string): void {
+        const entry = key(chatId, topicId);
+
+        this.#names.delete(entry);
+        this.#fetching.delete(entry);
+        this.#generation.set(entry, (this.#generation.get(entry) ?? 0) + 1);
     }
 
     named(message: MessageView): NamedMessage {
@@ -73,13 +83,24 @@ export class Topics {
 
     #fetch(tg: Pick<TelegramClient, 'getForumTopicsById'>, chatId: string, ids: readonly string[]): Promise<void> {
         const keys = ids.map((id) => key(chatId, id));
-        const request = Promise.resolve()
+        const started = new Map(keys.map((entry) => [entry, this.#generation.get(entry) ?? 0]));
+        const request: Promise<void> = Promise.resolve()
             .then(() => tg.getForumTopicsById(Number(chatId), ids.map(Number)))
             .then(
-                (topics) => this.remember(chatId, topics.filter((topic) => topic !== null)),
+                (topics) =>
+                    this.remember(
+                        chatId,
+                        topics.filter((topic): topic is ForumTopic => topic !== null && (started.get(key(chatId, String(topic.id))) ?? -1) === (this.#generation.get(key(chatId, String(topic.id))) ?? 0)),
+                    ),
                 (error: unknown) => log('warning', '取话题名失败', { chat_id: chatId, topic_ids: ids, detail: describe(error) }),
             )
-            .finally(() => keys.forEach((entry) => this.#fetching.delete(entry)));
+            .finally(() =>
+                keys.forEach((entry) => {
+                    if (this.#fetching.get(entry) === request) {
+                        this.#fetching.delete(entry);
+                    }
+                }),
+            );
 
         keys.forEach((entry) => this.#fetching.set(entry, request));
 

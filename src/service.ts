@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Config, Effect, Option } from 'effect';
@@ -14,8 +14,11 @@ const APP_ROOT = resolve(import.meta.dir, '..');
 
 export type PlistInput = Readonly<{ bun: string; workingDirectory: string; logPath: string; path: string; env: Readonly<Record<string, string>> }>;
 
-/** 安装时 shell 里设了的这些开关写进 plist；API 凭据不写进 plist（明文且常被备份），daemon 启动时自己从环境变量或配置文件读。 */
-const SERVICE_ENV = ['TELEGRAM_STATE_DIR', 'TELEGRAM_CONFIG_DIR', 'TELEGRAM_DOWNLOAD_DIR', 'TELEGRAM_MCP_PORT', 'TELEGRAM_INBOX_RETENTION_DAYS'] as const;
+/**
+ * 安装时 shell 里设了的这些开关写进 plist。launchd 不继承 shell 环境，只靠环境变量提供 API 凭据时，
+ * 不写进去 daemon 就读不到。凭据写进 plist 是明文，所以输出里只列变量名，不打印值；用 bun run configure 存配置文件则不用带。
+ */
+const SERVICE_ENV = ['TELEGRAM_STATE_DIR', 'TELEGRAM_CONFIG_DIR', 'TELEGRAM_DOWNLOAD_DIR', 'TELEGRAM_MCP_PORT', 'TELEGRAM_INBOX_RETENTION_DAYS', 'TELEGRAM_API_ID', 'TELEGRAM_API_HASH'] as const;
 
 const escapeXml = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
@@ -127,7 +130,15 @@ async function install(): Promise<number> {
 
     const env = await Effect.runPromise(serviceEnv);
 
-    await Bun.write(PLIST, renderPlist({ bun: process.execPath, workingDirectory, logPath: settings.paths.log, path, env }));
+    const plist = renderPlist({ bun: process.execPath, workingDirectory, logPath: settings.paths.log, path, env });
+
+    // plist 里可能带 API 凭据：先删掉旧文件（它的权限可能是 0644），再以 0600 新建，不留可被别人读到的窗口。
+    if (existsSync(PLIST)) {
+        unlinkSync(PLIST);
+    }
+
+    writeFileSync(PLIST, plist, { mode: 0o600 });
+    chmodSync(PLIST, 0o600);
 
     const result = launchctl('bootstrap', domain(), PLIST);
 
@@ -138,6 +149,10 @@ async function install(): Promise<number> {
     }
 
     console.log(`已安装 ${PLIST}，从 ${workingDirectory} 运行，日志在 ${settings.paths.log}${Object.keys(env).length === 0 ? '' : `，带上环境变量 ${Object.keys(env).join('、')}`}`);
+
+    if ('TELEGRAM_API_ID' in env || 'TELEGRAM_API_HASH' in env) {
+        console.log('注意：plist 里的 TELEGRAM_API_ID / TELEGRAM_API_HASH 优先于 bun run configure 存的凭据文件；之后改了凭据要重新 bun run service:install。');
+    }
 
     const body = await waitHealthy(settings.port);
 

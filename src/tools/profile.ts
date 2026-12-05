@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { classifyStep, InvalidInput, isSessionGone, PartiallyApplied } from '../errors.ts';
 import { toPeer } from '../format.ts';
+import { TRANSFER } from '../client.ts';
 import { chatArg, respond, withChat, type Register } from './common.ts';
 import { expandHome, unreadable } from './files.ts';
 
@@ -153,7 +154,7 @@ export const registerProfileTools: Register = (server, context) => {
                     }
 
                     return { ...(await applySteps(steps)), chat: await chatProfile(tg, peer) };
-                }),
+                }, upload === null ? {} : TRANSFER),
             );
         },
     );
@@ -216,7 +217,7 @@ export const registerProfileTools: Register = (server, context) => {
                             context.session.refreshAccount(latest);
                         }
                     }
-                }),
+                }, upload === null ? {} : TRANSFER),
             );
         },
     );

@@ -1,6 +1,6 @@
-import { tl, type TelegramClient } from '@mtcute/bun';
+import type { TelegramClient } from '@mtcute/bun';
 
-import { isSessionGone } from './errors.ts';
+import { floodOf, isSessionGone } from './errors.ts';
 import { hasUnread, toMessage, type MessageView } from './format.ts';
 import type { InboxStore } from './inbox.ts';
 import { describe, log } from './log.ts';
@@ -11,11 +11,14 @@ const PAGE_SIZE = 100;
 const MAX_FLOOD_WAIT_SECONDS = 60;
 const MAX_RETRY_MS = 3_600_000;
 
+/** 补收里每个 RPC 的超时：断网时请求只会排队，不设超时一轮补收能挂几十分钟。 */
+export const CATCHUP_RPC_TIMEOUT_MS = 60_000;
+
 export type Limits = Readonly<{ messagesPerRun: number; pauseMs: number }>;
 
 const DEFAULT_LIMITS: Limits = { messagesPerRun: 5000, pauseMs: 300 };
 
-/** 补收看到的一个会话：idle 是已归档且没有未读；after 按从旧到新取某 id 之后的消息；lastIdBefore 取某时刻之前最后一条的 id，没有为 0。 */
+/** 补收看到的一个会话：idle 是已归档且没有未读（没有进度记录时直接记基线，有记录仍按普通会话补收）；after 按从旧到新取某 id 之后的消息；lastIdBefore 取某时刻之前最后一条的 id，没有为 0。 */
 export type DialogHead = Readonly<{
     chatId: string;
     lastId: number;
@@ -41,9 +44,11 @@ export type SyncResult = Readonly<{ status: 'running'; started_at: string } | ({
 /** 定时器本该隔 expectedMs 跳一次，实际隔了远不止（多出一个周期以上）就是进程被挂起过，系统刚从休眠里醒来。 */
 export const wokeUp = (expectedMs: number, elapsedMs: number): boolean => elapsedMs - expectedMs > Math.max(expectedMs, 30_000);
 
-const floodSeconds = (error: unknown): number | null => (tl.RpcError.is(error, 'FLOOD_WAIT_%d') ? error.seconds : null);
+const floodSeconds = (error: unknown): number | null => floodOf(error)?.seconds ?? null;
 
-export async function* dialogHeads(tg: TelegramClient): AsyncGenerator<DialogHead> {
+export async function* dialogHeads(client: TelegramClient): AsyncGenerator<DialogHead> {
+    const tg = client.withParams({ timeout: CATCHUP_RPC_TIMEOUT_MS });
+
     for await (const dialog of tg.iterDialogs({ archived: 'keep' })) {
         yield {
             chatId: String(dialog.peer.id),
@@ -97,6 +102,8 @@ export class Catchup {
 
     stop(): void {
         this.#stopped = true;
+        // 停掉之后不能再推进水位：会话失效期间的消息要留给重新登录后的补收。
+        this.#steady = false;
     }
 
     live(chatId: string, messageId: number): void {
@@ -157,7 +164,9 @@ export class Catchup {
                 checked++;
                 visited.add(head.chatId);
 
-                if (head.idle) {
+                // 已归档且已读的会话只有在没有进度记录时才直接记基线；有记录的照常补收，
+                // 别的设备上期间发的、读过的消息才不会被跳过去。
+                if (head.idle && this.#inbox.progress(head.chatId) === null) {
                     this.#inbox.advance(head.chatId, head.lastId);
                     continue;
                 }

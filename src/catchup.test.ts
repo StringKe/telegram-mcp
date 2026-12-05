@@ -198,4 +198,54 @@ describe('补收', () => {
         expect(Date.parse(stats.retry_at ?? '')).toBeGreaterThanOrEqual(Date.now() + 599_000);
         expect(catchup.steady).toBe(false);
     });
+
+    test('已归档且已读的会话：有进度记录照常补收，没有记录只记基线', async () => {
+        const inbox = store();
+        const catchup = new Catchup(inbox, { messagesPerRun: 5000, pauseMs: 0 });
+
+        inbox.advance('known', 2);
+
+        await catchup.run(
+            world([
+                { id: 'known', messages: range(1, 5), idle: true },
+                { id: 'unknown', messages: range(1, 5), idle: true },
+            ]),
+        );
+
+        expect(ids(inbox, 'known')).toEqual(range(3, 5).map((message) => [message.id, 'catchup'] as const));
+        expect(inbox.progress('known')).toBe(5);
+        expect(ids(inbox, 'unknown')).toEqual([]);
+        expect(inbox.progress('unknown')).toBe(5);
+    });
+
+    test('SLOWMODE_WAIT 与 FLOOD_PREMIUM_WAIT 同样按限流处理：会话保留待补，排到之后重试', async () => {
+        for (const text of ['SLOWMODE_WAIT_600', 'FLOOD_PREMIUM_WAIT_600']) {
+            const inbox = store();
+            const catchup = new Catchup(inbox, { messagesPerRun: 5000, pauseMs: 0 });
+
+            inbox.advance('s', 1);
+
+            const stats = await catchup.run(world([{ id: 's', messages: range(1, 3), fail: tl.RpcError.fromTl({ _: 'rpc_error', errorCode: 420, errorMessage: text }) }]));
+
+            expect(stats).toMatchObject({ pending_chats: 1, failed_chats: [] });
+            expect(stats.error).not.toBeNull();
+            expect(Date.parse(stats.retry_at ?? '')).toBeGreaterThanOrEqual(Date.now() + 599_000);
+            expect(inbox.progress('s')).toBe(1);
+        }
+    });
+
+    test('stop 之后实时消息不推进进度，也不再排队重试', async () => {
+        const inbox = store();
+        const catchup = new Catchup(inbox, { messagesPerRun: 5000, pauseMs: 0 });
+
+        inbox.advance('a', 1);
+        await catchup.run(world([{ id: 'a', messages: range(1, 3) }]));
+        expect(catchup.steady).toBe(true);
+
+        catchup.stop();
+        expect(catchup.steady).toBe(false);
+        catchup.live('a', 9);
+        expect(inbox.progress('a')).toBe(3);
+        expect(catchup.due(Date.now() + 10 * 3_600_000)).toBe(false);
+    });
 });

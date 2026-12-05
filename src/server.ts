@@ -2,12 +2,18 @@ import { createMcpHandler, hostHeaderValidationResponse, localhostAllowedHostnam
 import { Elysia } from 'elysia';
 
 import { describe, log } from './log.ts';
+import { registerButtonTools } from './tools/buttons.ts';
+import { registerChannelTools } from './tools/channels.ts';
 import { registerChatTools } from './tools/chats.ts';
 import type { ToolContext } from './tools/common.ts';
 import { registerDialogTools } from './tools/dialogs.ts';
 import { registerFileTools } from './tools/files.ts';
 import { registerFolderTools } from './tools/folders.ts';
+import { registerForumTools } from './tools/forum.ts';
+import { registerInlineTools } from './tools/inline.ts';
+import { registerInviteTools } from './tools/invites.ts';
 import { registerMediaTools } from './tools/media.ts';
+import { registerMemberTools } from './tools/members.ts';
 import { registerProfileTools } from './tools/profile.ts';
 import { registerReadTools } from './tools/read.ts';
 import { registerTopicTools } from './tools/topics.ts';
@@ -20,9 +26,9 @@ export const MCP_PATH = '/mcp';
 const notFound = (): Response => Response.json({ error: { code: 'NOT_FOUND', message: `只有 ${HEALTH_PATH}、${MCP_PATH} 与 ${WATCH_PATH}（WebSocket）` } }, { status: 404 });
 
 export function buildMcpServer(context: ToolContext): McpServer {
-    const server = new McpServer({ name: 'telegram', version: '0.2.0' });
+    const server = new McpServer({ name: 'telegram', version: '0.3.0' });
 
-    for (const register of [registerReadTools, registerTopicTools, registerChatTools, registerWriteTools, registerFileTools, registerFolderTools, registerDialogTools, registerProfileTools, registerMediaTools]) {
+    for (const register of [registerReadTools, registerTopicTools, registerChatTools, registerWriteTools, registerFileTools, registerFolderTools, registerDialogTools, registerProfileTools, registerMediaTools, registerChannelTools, registerMemberTools, registerInviteTools, registerForumTools, registerButtonTools, registerInlineTools]) {
         register(server, context);
     }
 

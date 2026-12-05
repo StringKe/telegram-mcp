@@ -1,7 +1,7 @@
 {
     "name": "telegram-mcp",
     "displayName": "Telegram MCP",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Read, search, send and watch your own Telegram account (chats, forum topics, replies) through a local MTProto daemon",
     "author": { "name": "stringke", "url": "https://github.com/stringke" },
     "homepage": "https://github.com/stringke/telegram-mcp",

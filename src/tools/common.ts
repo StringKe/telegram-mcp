@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { z } from 'zod';
 
 import { CHAT_HINT, parseChat, resolveChat, type ChatRef } from '../chat.ts';
-import type { Session } from '../client.ts';
+import type { CallOptions, Session } from '../client.ts';
 import { errorBody, type Intent, type ToolError } from '../errors.ts';
 import { toMessage } from '../format.ts';
 import type { InboxStore } from '../inbox.ts';
@@ -44,14 +44,15 @@ export async function withTopics(context: ToolContext, tg: TelegramClient, messa
 }
 
 /** 先解析 chat 参数再调 Telegram，参数不合法时不打网络。 */
-export function withChat<A>(context: ToolContext, intent: Intent, chat: string, run: (tg: TelegramClient, peer: InputPeerLike) => Promise<A>): Effect.Effect<A, ToolError> {
+/** 上传下载文件时传 TRANSFER，不受普通请求的超时限制。 */
+export function withChat<A>(context: ToolContext, intent: Intent, chat: string, run: (tg: TelegramClient, peer: InputPeerLike) => Promise<A>, options: CallOptions = {}): Effect.Effect<A, ToolError> {
     const ref = parseChat(chat);
 
     if ('_tag' in ref) {
         return Effect.fail(ref);
     }
 
-    return context.session.call(intent, async (tg) => run(tg, await resolveChat(tg, ref)));
+    return context.session.call(intent, async (tg) => run(tg, await resolveChat(tg, ref)), options);
 }
 
 /** 把 chat 参数变成会话 id；数字 id 直接用，不打网络。 */
@@ -77,7 +78,7 @@ export function chatIdOf(context: ToolContext, chat: string | undefined): Effect
 
 export const chatsArg = z.array(chatArg).max(100).describe(`会话列表，每项是${CHAT_HINT}`);
 
-export function withChats<A>(context: ToolContext, intent: Intent, chats: readonly string[], run: (tg: TelegramClient, peers: InputPeerLike[]) => Promise<A>): Effect.Effect<A, ToolError> {
+export function withChats<A>(context: ToolContext, intent: Intent, chats: readonly string[], run: (tg: TelegramClient, peers: InputPeerLike[]) => Promise<A>, options: CallOptions = {}): Effect.Effect<A, ToolError> {
     const refs: ChatRef[] = [];
 
     for (const chat of chats) {
@@ -90,7 +91,7 @@ export function withChats<A>(context: ToolContext, intent: Intent, chats: readon
         refs.push(ref);
     }
 
-    return context.session.call(intent, async (tg) => run(tg, await Promise.all(refs.map((ref) => resolveChat(tg, ref)))));
+    return context.session.call(intent, async (tg) => run(tg, await Promise.all(refs.map((ref) => resolveChat(tg, ref)))), options);
 }
 
 export async function respond(effect: Effect.Effect<unknown, ToolError>): Promise<CallToolResult> {

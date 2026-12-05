@@ -3,7 +3,7 @@ import { tl, type TelegramClient, type User } from '@mtcute/bun';
 import { Effect } from 'effect';
 import { renderUnicodeCompact } from 'uqr';
 
-import { createClient, hasSelf } from './client.ts';
+import { acquireLoginLock, createClient, hasSelf, loginInProgress } from './client.ts';
 import { credentials, Settings, type Paths } from './config.ts';
 import { classify, errorBody, isSessionGone } from './errors.ts';
 import { describe } from './log.ts';
@@ -15,10 +15,16 @@ function report(user: User): void {
     say(`已登录：${user.displayName}${user.username === null ? '' : ` (@${user.username})`}，id ${user.id}`);
 }
 
-async function daemonRunning(port: number): Promise<boolean> {
+/** 端口上没有响应是 null；daemon 的 /health 里有 state，认不出的响应按「有进程在用」处理。 */
+async function daemonState(port: number): Promise<{ state: string | null } | null> {
     return fetch(`http://127.0.0.1:${port}${HEALTH_PATH}`, { signal: AbortSignal.timeout(1000) }).then(
-        () => true,
-        () => false,
+        async (response) => {
+            const body: unknown = await response.json().catch(() => null);
+            const state = typeof body === 'object' && body !== null && 'state' in body && typeof body.state === 'string' ? body.state : null;
+
+            return { state };
+        },
+        () => null,
     );
 }
 
@@ -119,15 +125,39 @@ async function scan(client: TelegramClient): Promise<User> {
 async function main(): Promise<number> {
     const settings = await Effect.runPromise(Settings.make);
 
-    if (await daemonRunning(settings.port)) {
-        say(`daemon 正在 127.0.0.1:${settings.port} 上运行，同一个会话不能被两个进程同时打开。`);
+    if (loginInProgress(settings.paths)) {
+        say('已经有另一个 bun run login 在运行，先完成或结束它。');
+
+        return 1;
+    }
+
+    // 先占锁再看 daemon：daemon 看到锁就不会去打开会话文件。
+    const release = acquireLoginLock(settings.paths);
+
+    try {
+        return await login(settings.port, settings.paths);
+    } finally {
+        release();
+    }
+}
+
+async function login(port: number, paths: Paths): Promise<number> {
+    const daemon = await daemonState(port);
+
+    // 已登出的 daemon 没有打开会话文件，登录完成后它会自己重新连上；其他状态下它占着会话。
+    if (daemon !== null && daemon.state !== 'logged_out') {
+        say(`daemon 正在 127.0.0.1:${port} 上运行，同一个会话不能被两个进程同时打开。`);
         say('先停掉它：前台运行的按 Ctrl-C，常驻服务运行 bun run service:uninstall；登录后再启动。');
 
         return 1;
     }
 
+    if (daemon !== null) {
+        say(`daemon 在 127.0.0.1:${port} 上处于未登录状态，没有占用会话文件；登录完成后它会自动连上，不用重启。`);
+    }
+
     const creds = await Effect.runPromise(credentials);
-    let client = createClient(settings.paths, creds);
+    let client = createClient(paths, creds);
 
     try {
         const current = await existingLogin(client);
@@ -141,12 +171,12 @@ async function main(): Promise<number> {
         if (await hasSelf(client)) {
             say('原来的会话已失效，重新扫码登录。');
             await client.destroy();
-            discardSession(settings.paths);
-            client = createClient(settings.paths, creds);
+            discardSession(paths);
+            client = createClient(paths, creds);
         }
 
         report(await scan(client));
-        say(`会话保存在 ${settings.paths.session}`);
+        say(`会话保存在 ${paths.session}`);
 
         return 0;
     } finally {

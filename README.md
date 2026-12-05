@@ -70,7 +70,7 @@ The agent records the install directory and the Bun path; reinstall it after upd
 | `TELEGRAM_MCP_PORT` | `47101` | Port (the plugin expects 47101) |
 | `TELEGRAM_INBOX_RETENTION_DAYS` | `30` | How long inbox events are kept |
 
-`user.session` in the state directory is your account's login: never share it. API credentials are never written to the launchd plist.
+`user.session` in the state directory is your account's login: never share it. Credentials saved with `bun run configure` stay in the config file. If you supply them only through `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`, `service:install` writes them into the launchd plist (mode 0600), because launchd does not inherit your shell environment.
 
 To make Claude write in your own style, copy `skills/telegram/voice.md` to `~/.config/telegram-mcp/voice.md` and edit it. The `telegram` skill reads it before sending, and its rules (including whether to ask before sending and whether to watch for replies automatically) override the defaults.
 
@@ -78,7 +78,7 @@ To make Claude write in your own style, copy `skills/telegram/voice.md` to `~/.c
 
 All times are UTC ISO 8601 and all ids are strings. `chat` accepts `@username`, t.me links (including `t.me/c/...` and invite links), numeric ids, `+<country code><phone>` and `me`. Error messages and watch frames are in Chinese.
 
-`get_me`, `list_dialogs`, `list_topics`, `get_history`, `get_messages`, `search_messages`, `get_new_messages`, `sync_now`, `get_chat`, `get_chat_members`, `add_chat_members`, `resolve`, `send_message`, `edit_message`, `delete_messages`, `forward_messages`, `mark_read`, `send_file`, `send_sticker`, `send_dice`, `send_poll`, `list_scheduled`, `delete_scheduled`, `download_media`, `send_reaction`, `pin_message`, `list_folders`, `create_folder`, `update_folder`, `delete_folder`, `reorder_folders`, `mute_chat`, `unmute_chat`, `archive_chats`, `unarchive_chats`, `pin_dialog`, `mark_unread`, `join_chat`, `leave_chat`, `update_chat_profile`, `update_my_profile`.
+`get_me`, `list_dialogs`, `list_topics`, `get_history`, `get_messages`, `search_messages`, `get_new_messages`, `sync_now`, `get_chat`, `get_chat_members`, `add_chat_members`, `resolve`, `send_message`, `edit_message`, `delete_messages`, `forward_messages`, `copy_messages`, `mark_read`, `send_file`, `send_sticker`, `send_dice`, `send_poll`, `list_scheduled`, `delete_scheduled`, `download_media`, `send_reaction`, `pin_message`, `press_button`, `inline_query`, `send_inline_result`, `start_bot`, `list_folders`, `create_folder`, `update_folder`, `delete_folder`, `reorder_folders`, `mute_chat`, `unmute_chat`, `archive_chats`, `unarchive_chats`, `pin_dialog`, `mark_unread`, `join_chat`, `leave_chat`, `create_chat`, `delete_chat`, `update_chat_profile`, `update_chat_settings`, `update_chat_member`, `list_invite_links`, `manage_invite_link`, `handle_join_requests`, `manage_topic`, `update_my_profile`.
 
 See [README.zh-CN.md](README.zh-CN.md) for each tool, forum topic behaviour, the `/watch` frame format and how catch-up works.
 

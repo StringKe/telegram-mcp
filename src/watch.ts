@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 
 import { errorBody, InvalidInput, type ToolError } from './errors.ts';
 import type { MessageView } from './format.ts';
+import { buttonCount } from './markup.ts';
 import type { InboxStore, Source } from './inbox.ts';
 import { describe, log } from './log.ts';
 import { topicIdOf, type NamedMessage, type Topics } from './topics.ts';
@@ -26,6 +27,13 @@ type Deps = Readonly<{
     fill: (message: MessageView) => Promise<void>;
 }>;
 
+/** 键盘按钮的提示，只给内联键盘与回复键盘；要点按钮先用 get_messages 读这条消息。 */
+function buttonLabel(message: MessageView): string[] {
+    const count = buttonCount(message.markup);
+
+    return count === 0 ? [] : [`按钮 ${count} 个`];
+}
+
 function mediaLabel(message: MessageView): string {
     const media = message.media;
 
@@ -34,10 +42,11 @@ function mediaLabel(message: MessageView): string {
 
 /** 一条新消息一帧：来源、发送者、正文，括号里是回复与发到话题要用的 id。 */
 export function watchLine(chatLabel: string, message: NamedMessage, source: Source): string {
-    const text = message.text.length > TEXT_LIMIT ? `${message.text.slice(0, TEXT_LIMIT)}...` : message.text;
+    const body = message.text === '' && message.action !== undefined ? `（${message.action.description}）` : message.text;
+    const text = body.length > TEXT_LIMIT ? `${body.slice(0, TEXT_LIMIT)}...` : body;
     const where = message.topic_name === null ? chatLabel : `${chatLabel} / ${message.topic_name}`;
     const sender = message.outgoing ? '我' : message.sender.type === 'bot' ? `${message.sender.name}（机器人）` : message.sender.name;
-    const ids = [`消息 ${message.id}`, ...(message.reply_to_id === null ? [] : [`回复 ${message.reply_to_id}`]), ...(message.topic_id === null || message.topic_id === undefined ? [] : [`话题 ${message.topic_id}`]), ...(source === 'catchup' ? ['补收'] : [])];
+    const ids = [`消息 ${message.id}`, ...(message.reply_to_id === null ? [] : [`回复 ${message.reply_to_id}`]), ...(message.topic_id === null || message.topic_id === undefined ? [] : [`话题 ${message.topic_id}`]), ...buttonLabel(message), ...(source === 'catchup' ? ['补收'] : [])];
 
     return `${where} | ${sender}：${text}${mediaLabel(message)}（${ids.join('，')}）`;
 }

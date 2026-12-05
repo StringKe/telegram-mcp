@@ -27,6 +27,27 @@ export function muteUntil(until: string): number | InvalidInput {
     return Math.min(Math.floor(at / 1000), MUTE_FOREVER);
 }
 
+/** users 里的数字 id 要先变成 number，字符串形式的数字 mtcute 当用户名会报错；只认用户，不认邀请链接和手机号。 */
+export function parseUsers(users: readonly string[]): (number | string)[] | InvalidInput {
+    const parsed: (number | string)[] = [];
+
+    for (const user of users) {
+        const ref = parseChat(user);
+
+        if ('_tag' in ref) {
+            return ref;
+        }
+
+        if (ref.kind !== 'peer') {
+            return new InvalidInput({ detail: `users 只接受 @用户名、数字 id 或 "me"：${user}` });
+        }
+
+        parsed.push(ref.peer);
+    }
+
+    return parsed;
+}
+
 export const registerDialogTools: Register = (server, context) => {
     server.registerTool(
         'mute_chat',
@@ -157,14 +178,21 @@ export const registerDialogTools: Register = (server, context) => {
             description: '以本人身份把用户或机器人加进群或超级群，返回没能加进去的成员（对方隐私设置不允许、机器人未开 Allow Groups 等）。只加普通成员，不给管理员权限；调用前必须先得到用户确认',
             inputSchema: z.object({ chat: chatArg, users: z.array(chatArg).min(1).max(20).describe('要加的 @用户名或数字 id') }),
         },
-        async ({ chat, users }) =>
-            respond(
+        async ({ chat, users }) => {
+            const invitees = parseUsers(users);
+
+            if ('_tag' in invitees) {
+                return respond(Effect.fail(invitees));
+            }
+
+            return respond(
                 withChat(context, 'write', chat, async (tg, peer) => {
-                    const missing = await tg.addChatMembers(peer, users, { forwardCount: 0 });
+                    const missing = await tg.addChatMembers(peer, invitees, { forwardCount: 0 });
 
                     return { ok: missing.length === 0, missing: missing.map((invitee) => ({ user_id: String(invitee.userId), premium_would_allow_invite: invitee.premiumWouldAllowInvite ?? false, premium_required_for_pm: invitee.premiumRequiredForPm ?? false })) };
                 }),
-            ),
+            );
+        },
     );
 
     server.registerTool(

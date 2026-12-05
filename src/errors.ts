@@ -7,7 +7,8 @@ export class NotLoggedIn extends Schema.TaggedError<NotLoggedIn>()('NotLoggedIn'
 
 export class InvalidInput extends Schema.TaggedError<InvalidInput>()('InvalidInput', { detail: Schema.String }) {}
 
-export class FloodWait extends Schema.TaggedError<FloodWait>()('FloodWait', { seconds: Schema.Int }) {}
+/** code 是 Telegram 给的真实码（SLOWMODE_WAIT_30 等），缺省按 FLOOD_WAIT_秒数。 */
+export class FloodWait extends Schema.TaggedError<FloodWait>()('FloodWait', { seconds: Schema.Int, code: Schema.optional(Schema.String) }) {}
 
 export class TelegramRejected extends Schema.TaggedError<TelegramRejected>()('TelegramRejected', { code: Schema.String, detail: Schema.String }) {}
 
@@ -34,6 +35,20 @@ export type Intent = 'read' | 'write';
 
 export const SESSION_GONE: ReadonlySet<string> = new Set(['AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED', 'AUTH_KEY_DUPLICATED', 'USER_DEACTIVATED', 'USER_DEACTIVATED_BAN']);
 
+/** mtcute 把带秒数的限流码改写成 XXX_%d 并填 seconds。 */
+const FLOOD_TEXTS: ReadonlySet<string> = new Set(['FLOOD_WAIT_%d', 'SLOWMODE_WAIT_%d', 'FLOOD_PREMIUM_WAIT_%d', 'FLOOD_TEST_PHONE_WAIT_%d']);
+
+/** 限流类错误的等待秒数与真实码；不是限流返回 null。 */
+export function floodOf(error: unknown): { seconds: number; code: string } | null {
+    if (!tl.RpcError.is(error) || !FLOOD_TEXTS.has(error.text)) {
+        return null;
+    }
+
+    const seconds = (error as unknown as { seconds?: unknown }).seconds;
+
+    return typeof seconds === 'number' && Number.isInteger(seconds) ? { seconds, code: error.text.replace('%d', String(seconds)) } : null;
+}
+
 export const isSessionGone = (error: unknown): boolean => tl.RpcError.is(error) && SESSION_GONE.has(error.text);
 
 const KNOWN: Readonly<Record<string, string>> = {
@@ -47,6 +62,24 @@ const KNOWN: Readonly<Record<string, string>> = {
     CHAT_SEND_MEDIA_FORBIDDEN: '账号在这个会话里不能发媒体',
     USER_BANNED_IN_CHANNEL: '账号在这个频道或群里被禁言',
     MESSAGE_ID_INVALID: '消息 id 不存在或不属于这个会话',
+    BOT_RESPONSE_TIMEOUT: '机器人没有在时限内回应这次按钮点击',
+    DATA_INVALID: '按钮数据不合法或已过期，重新读一次这条消息再点',
+    BUTTON_DATA_INVALID: '按钮数据不合法，callback 数据最长 64 字节',
+    USER_ADMIN_INVALID: '这个用户不是管理员，或不能对他做这项操作',
+    USER_NOT_MUTUAL_CONTACT: '对方不是互相联系人，不能直接拉进群，改发邀请链接',
+    USER_PRIVACY_RESTRICTED: '对方的隐私设置不允许这样做（例如不让别人拉他进群）',
+    CHAT_NOT_MODIFIED: '没有变化：设置已经是这个值',
+    CHANNEL_NOT_MODIFIED: '没有变化：设置已经是这个值',
+    TOPIC_NOT_MODIFIED: '没有变化：话题已经是这个状态',
+    USAGE_LIMIT_INVALID: '邀请链接的使用次数上限不合法',
+    CHAT_ID_INVALID: '这个群 id 不合法，或不是普通群',
+    TOPIC_ID_INVALID: '找不到这个话题，用 list_topics 确认话题 id',
+    RIGHT_FORBIDDEN: '账号没有授予这项权限的资格，管理员只能授予自己拥有的权限',
+    ADMIN_RANK_INVALID: '管理员头衔不合法，最多 16 个字符且不能含表情',
+    HIDE_REQUESTER_MISSING: '这个邀请链接没有设置入群审批，不能操作申请人',
+    BOT_INLINE_DISABLED: '这个机器人没有开启内联模式',
+    QUERY_ID_INVALID: '内联查询已过期，重新搜索一次',
+    RESULT_ID_INVALID: '内联结果 id 已失效，重新搜索一次',
     MESSAGE_NOT_MODIFIED: '新内容与原消息相同，没有改动',
     MESSAGE_AUTHOR_REQUIRED: '只能编辑自己发的消息',
     MESSAGE_EDIT_TIME_EXPIRED: '消息已超过可编辑的时限',
@@ -56,7 +89,7 @@ const KNOWN: Readonly<Record<string, string>> = {
     USERNAME_NOT_OCCUPIED: '这个用户名不存在',
     USERNAME_INVALID: '用户名格式不对',
     REACTION_INVALID: '这个会话不允许这个表情回应',
-    INVITE_HASH_EXPIRED: '邀请链接已过期',
+    INVITE_HASH_EXPIRED: '邀请链接已过期或已被撤销',
     INVITE_HASH_INVALID: '邀请链接无效',
     INVITE_REQUEST_SENT: '已发出入群申请，等管理员批准',
     USER_ALREADY_PARTICIPANT: '账号已经在这个群或频道里',
@@ -77,7 +110,7 @@ const KNOWN: Readonly<Record<string, string>> = {
     USERNAME_PURCHASE_AVAILABLE: '这个用户名要在 Fragment 上购买',
     CHANNELS_ADMIN_PUBLIC_TOO_MUCH: '账号名下的公开群和频道已达上限，先把别的改成私有',
     PHOTO_CROP_SIZE_SMALL: '图片太小，至少 160×160',
-    PHOTO_INVALID_DIMENSIONS: '图片尺寸不合法',
+    PHOTO_INVALID_DIMENSIONS: '图片尺寸不合法：宽加高不超过 10000，长宽比不超过 20，否则按文件发',
     PHOTO_EXT_INVALID: '不支持这种图片格式，用 jpg 或 png',
     IMAGE_PROCESS_FAILED: 'Telegram 处理不了这张图片',
     VIDEO_FILE_INVALID: 'Telegram 处理不了这个视频，动态头像要用方形 mp4，最长 10 秒',
@@ -91,7 +124,7 @@ const KNOWN: Readonly<Record<string, string>> = {
     POLL_ANSWERS_INVALID: '投票选项数量不对，要 2 到 12 个',
     POLL_QUESTION_INVALID: '投票问题不合法',
     QUIZ_CORRECT_ANSWER_INVALID: '测验的正确选项不对',
-    MEDIA_INVALID: 'Telegram 不接受这个媒体；如果是投票，个人账号不能在私聊里发',
+    MEDIA_INVALID: 'Telegram 不接受这个媒体：文件格式、大小或尺寸不合要求，或这个会话不允许发这类内容（例如个人账号不能在私聊里发投票）',
     EFFECT_CHAT_INVALID: '消息特效只能用在私聊里',
     EFFECT_ID_INVALID: '这个消息特效用不了',
     ENTITY_BOUNDS_INVALID: '格式范围和文字对不上',
@@ -129,8 +162,17 @@ export function classifyStep(error: unknown, intent: Intent): StepError {
         return intent === 'read' ? new TelegramUnreachable({ detail }) : new OutcomeUnknown({ detail });
     }
 
-    if (error.is('FLOOD_WAIT_%d')) {
-        return new FloodWait({ seconds: error.seconds });
+    const flood = floodOf(error);
+
+    if (flood !== null) {
+        return new FloodWait(flood);
+    }
+
+    // mtcute 的单次请求超时（RpcCallOptions.timeout）以 400 TIMEOUT 返回，不是 Telegram 的拒绝。
+    if (error.code === 400 && error.text === 'TIMEOUT') {
+        const detail = '请求超时，没有收到 Telegram 的回应';
+
+        return intent === 'read' ? new TelegramUnreachable({ detail }) : new OutcomeUnknown({ detail });
     }
 
     if (error.code >= 500) {
@@ -149,7 +191,11 @@ export function errorBody(error: ToolError): ErrorBody {
         case 'InvalidInput':
             return { code: 'INVALID_INPUT', message: error.detail };
         case 'FloodWait':
-            return { code: `FLOOD_WAIT_${error.seconds}`, message: `Telegram 限流，${error.seconds} 秒后再试`, retry_after_seconds: error.seconds };
+            return {
+                code: error.code ?? `FLOOD_WAIT_${error.seconds}`,
+                message: error.code?.startsWith('SLOWMODE_WAIT_') === true ? `这个群开了慢速模式，${error.seconds} 秒后才能再发` : `Telegram 限流，${error.seconds} 秒后再试`,
+                retry_after_seconds: error.seconds,
+            };
         case 'TelegramRejected':
             return { code: error.code, message: KNOWN[error.code] ?? `Telegram 拒绝了这次请求${error.detail === '' ? '' : `：${error.detail}`}` };
         case 'TelegramUnreachable':

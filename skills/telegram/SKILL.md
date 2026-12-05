@@ -25,14 +25,27 @@ Before writing anything to send, read the user's personal guide if it exists: `v
 - Read the recent messages of the chat or topic first: what the other side is asking, and what the user already said.
 - Unless the personal guide says otherwise, show the user the exact text and get a yes before sending to anyone other than the user's own Saved Messages.
 - Reply to someone inside a topic: `send_message` with both `topic_id` and `reply_to_id`; a `reply_to_id` outside that topic is rejected. Post in a topic without replying to anyone: `topic_id` only.
-- Send a file with `send_file`; keep its caption to one short sentence and send anything longer as a separate text message.
+- Send a file with `send_file`: jpg, png and webp go out as photos (shown large), videos, GIFs and music as their own types, anything else as a file; `as_document: true` sends everything as a file. Keep the caption to one short sentence and send anything longer as a separate text message.
+- Re-post a message without the forward header with `copy_messages`; `forward_messages` can forward into a topic and hide the author.
 - "Send it to X" means a private chat with X, not a group.
-- Always confirm with the user before leaving a chat, deleting messages, adding members, forwarding, joining a chat or changing folders and archive state: these change the user's account everywhere.
+- Always confirm with the user before leaving a chat, deleting messages, adding members, forwarding or copying, pressing bot buttons, joining a chat or changing folders and archive state: these change the user's account everywhere.
 - Change a group's or channel's name, description, public username or photo with `update_chat_profile`, and the user's own name, bio, username or photo with `update_my_profile`. Pass only the fields to change, and confirm the exact new values with the user first: everyone sees them, and a username given up can be taken by someone else. If the error carries `applied`, those fields already changed; retry only the rest.
-- Fix a wrong message with `edit_message` instead of sending a correction.
+- Fix a wrong message with `edit_message` instead of sending a correction; `path` swaps the picture or file of a media message in place.
 - Formatting: plain emoji go straight into the text. `parse_mode: html` (Bot API syntax, newlines and indentation kept) covers bold, italic, underline, strikethrough, spoilers, code, quotes, links, mentions and Premium custom emoji (`<tg-emoji>`); `markdown` covers the same (custom emoji as `[👍](tg://emoji?id=…)`) but drops indentation at the start of lines. Unknown or unclosed html tags are rejected; write a literal `<` as `&lt;`. Pass `keep_line_breaks: true` only for one-item-per-line layouts such as channel posts and announcements.
 - To change a link or a few words in an existing post, use `edit_message` with `replace`: the rest of the text, emoji, line breaks and formatting stay as they are. To rewrite a post, read it with `get_messages` and `text_format: html`, edit that html, and send it back with `parse_mode: html` (plus `keep_line_breaks: true` when the post has one item per line).
 - Stickers, dice and polls have their own tools: `send_sticker`, `send_dice`, `send_poll`. `schedule` on the send tools makes a scheduled message (the result has `scheduled: true`); confirm the time with the user like the text. List or cancel scheduled messages with `list_scheduled` and `delete_scheduled`; their ids do not work with `edit_message` or `delete_messages`.
+
+## Buttons and bots
+
+- Messages with buttons carry `markup` with `rows` of buttons, each addressed by `row` and `col`. Press one with `press_button` (pass `expect_text` with the button's text). Callback buttons return the bot's answer; reply-keyboard buttons send their text; link, copy, web app and switch-inline buttons only return their content.
+- Buttons are defined by the bot and may delete data, start a payment or share account details. Confirm with the user before pressing anything that looks destructive or shares the phone number or chats (`confirm_share_phone`, `confirm_share_peers`).
+- `markup` in `get_new_messages` events is a snapshot; the tool re-reads the message before pressing.
+- Inline bots: `inline_query` then `send_inline_result`. `start_bot` starts a bot with an optional start parameter.
+
+## Manage groups and channels
+
+- `create_chat`, `delete_chat`, `update_chat_settings`, `update_chat_member`, `list_invite_links`, `manage_invite_link`, `handle_join_requests` and `manage_topic`. `get_chat` shows the current settings.
+- Every change here is visible to members and some cannot be undone. Confirm the exact action with the user first. Destructive actions (deleting a chat or topic, banning, kicking, revoking links, bulk approve or decline) need `confirm: true`, and deleting also needs `confirm_title` equal to the current name.
 
 ## Writing
 

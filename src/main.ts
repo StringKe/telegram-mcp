@@ -6,6 +6,8 @@ import { Inbox } from './inbox.ts';
 import { describe, log } from './log.ts';
 import { createApp } from './server.ts';
 
+const STOP_DEADLINE_MS = 8000;
+
 const runtime = ManagedRuntime.make(Telegram.layer.pipe(Layer.provideMerge(Inbox.layer), Layer.provideMerge(Settings.layer)));
 
 try {
@@ -26,8 +28,14 @@ try {
 
             stopping = true;
             log('info', '收到停机信号', { signal });
+            // dispose 卡住时硬退出：launchd 的 ExitTimeOut 默认 20 秒，之后会直接 SIGKILL。
+            setTimeout(() => {
+                log('error', '停机超时，强制退出', { timeout_ms: STOP_DEADLINE_MS });
+                process.exit(1);
+            }, STOP_DEADLINE_MS);
+            // 带着 /watch 的 WebSocket 时不加 true，stop 永远不返回，后面的收尾也就不会执行。
             void Promise.resolve()
-                .then(() => app.stop())
+                .then(() => app.stop(true))
                 .catch((error: unknown) => log('warning', '停止 HTTP 服务失败', { detail: describe(error) }))
                 .finally(() => runtime.dispose())
                 .catch((error: unknown) => log('warning', '释放 Telegram 会话失败', { detail: describe(error) }))

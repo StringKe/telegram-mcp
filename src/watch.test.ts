@@ -6,7 +6,8 @@ import type { MessageView } from './format.ts';
 import { InboxStore } from './inbox.ts';
 import { testApp } from './test-app.ts';
 import { Topics } from './topics.ts';
-import { createWatch, WATCH_PATH, type WatchSocket } from './watch.ts';
+import type { NamedMessage } from './topics.ts';
+import { createWatch, watchLine, WATCH_PATH, type WatchSocket } from './watch.ts';
 
 const FORUM = '-1001234567890';
 
@@ -130,6 +131,22 @@ describe('盯新消息', () => {
             ['开始盯消息失败：找不到 @nobody', 1008],
         ]);
         expect(watch.watching()).toBe(0);
+    });
+});
+
+const named = (fields: Partial<MessageView>): NamedMessage => ({ ...message('1', { topic_id: null, thread_id: null, ...fields }), topic_name: null });
+
+describe('按钮提示', () => {
+    const button = (row: number, col: number) => ({ row, col, text: `b${row}${col}`, kind: 'callback' as const });
+
+    test('带内联键盘或回复键盘的消息在括号里写按钮个数，没有键盘不写', () => {
+        const inline: MessageView['markup'] = { type: 'inline', rows: [[button(0, 0), button(0, 1)], [button(1, 0)]] };
+        const reply: MessageView['markup'] = { type: 'reply', rows: [[button(0, 0)]] };
+
+        expect(watchLine('示例群', named({ markup: inline }), 'live')).toBe('示例群 | Alice：m1（消息 1，按钮 3 个）');
+        expect(watchLine('示例群', named({ markup: reply }), 'catchup')).toBe('示例群 | Alice：m1（消息 1，按钮 1 个，补收）');
+        expect(watchLine('示例群', named({ markup: { type: 'reply_hide' } }), 'live')).toBe('示例群 | Alice：m1（消息 1）');
+        expect(watchLine('示例群', named({}), 'live')).toBe('示例群 | Alice：m1（消息 1）');
     });
 });
 
