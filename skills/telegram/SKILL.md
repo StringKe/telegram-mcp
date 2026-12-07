@@ -11,7 +11,7 @@ When a call fails with `NOT_LOGGED_IN`, or the server cannot be reached, the dae
 
 ## Personal guide
 
-Before writing anything to send, read the user's personal guide if it exists: `voice.md` in the config directory (`$TELEGRAM_CONFIG_DIR`, default `~/.config/telegram-mcp/voice.md`). It describes how the user writes and may change the defaults below (for example, sending without asking, or watching for replies automatically). Its rules win over this file. Without it, follow `voice.md` next to this file.
+Hard step: the first time in each session before sending anything (`send_message`, `send_file`, `edit_message`, and the caption of anything else), read the user's personal guide: `voice.md` in the config directory (`$TELEGRAM_CONFIG_DIR`, default `~/.config/telegram-mcp/voice.md`; the server instructions give the resolved path). It describes how the user writes and may change the defaults below (for example, sending without asking, or watching for replies automatically). Its rules win over this file. Without it, follow `voice.md` next to this file. Do not skip this because the message is short.
 
 ## Read
 
@@ -23,7 +23,7 @@ Before writing anything to send, read the user's personal guide if it exists: `v
 ## Send
 
 - Read the recent messages of the chat or topic first: what the other side is asking, and what the user already said.
-- Unless the personal guide says otherwise, show the user the exact text and get a yes before sending to anyone other than the user's own Saved Messages.
+- Unless the personal `voice.md` says otherwise, show the user the exact text and get a yes before sending to anyone other than the user's own Saved Messages.
 - Reply to someone inside a topic: `send_message` with both `topic_id` and `reply_to_id`; a `reply_to_id` outside that topic is rejected. Post in a topic without replying to anyone: `topic_id` only.
 - Send a file with `send_file`: jpg, png and webp go out as photos (shown large), videos, GIFs and music as their own types, anything else as a file; `as_document: true` sends everything as a file. Keep the caption to one short sentence and send anything longer as a separate text message.
 - Re-post a message without the forward header with `copy_messages`; `forward_messages` can forward into a topic and hide the author.
@@ -49,10 +49,13 @@ Before writing anything to send, read the user's personal guide if it exists: `v
 
 ## Writing
 
-- Short and natural, like the user typing it: lead with the answer or the next step, a few sentences, first person.
+- The other side sees the user typing, so write the way the user types: short, lead with the answer or the next step, usually one thing per message. Over about 40 characters (20 for colleagues), split it into several short messages sent one after another instead of one long one.
+- Subject: in Chinese, omit the subject by default ("改好了", "我看看"); when one is needed use a single 我. 我们 is only for the company as a whole stating a fact ("我们没有当地号码") and at most once per message. Never "我们这边", "我这边", "我方", "贵方", and do not mix 我 and 我们 in one message. Do not open with 你好, and do not stack 麻烦, 谢谢 and 请.
 - Line breaks follow structure only: no manual wrapping inside a paragraph, a blank line between paragraphs, one line per item when there really are several parallel points. Telegram wraps lines itself; hand-wrapped text looks machine-made.
-- When asking another party to look into something: first one paragraph with the situation and examples they can recognise (their own reference numbers, times in their time zone), then each question on its own line.
+- When asking another party to look into something: first one paragraph with the situation and examples they can recognise (their own reference numbers, times to the minute), then each question on its own line. Cap it at three sentences, at most 2 examples and at most 3 questions.
+- Times follow the time zone of this machine: get it at run time with `date '+%F %H:%M %Z'`, do not assume one. The `date` fields the tools return are UTC; convert before writing. Never write UTC or ISO timestamps in a message.
 - Reply in the language the other side wrote in.
+- Check the send result: if it carries `style_warnings`, the text matched a style check (too long, stiff phrasing, UTC, markdown and so on). Rewrite it per `voice.md` and fix the sent message with `edit_message`; do not send a second one. A `send_message` with the same text (15 or more characters) to the same chat and topic within 60 seconds is rejected with `INVALID_INPUT`; use `edit_message` to change it. Do not send the same draft to several chats; write each one for its own context.
 
 ## Watch for new messages
 

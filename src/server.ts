@@ -1,6 +1,7 @@
 import { createMcpHandler, hostHeaderValidationResponse, localhostAllowedHostnames, localhostAllowedOrigins, McpServer, originValidationResponse } from '@modelcontextprotocol/server';
 import { Elysia } from 'elysia';
 
+import { buildInstructions } from './instructions.ts';
 import { describe, log } from './log.ts';
 import { registerButtonTools } from './tools/buttons.ts';
 import { registerChannelTools } from './tools/channels.ts';
@@ -26,7 +27,7 @@ export const MCP_PATH = '/mcp';
 const notFound = (): Response => Response.json({ error: { code: 'NOT_FOUND', message: `只有 ${HEALTH_PATH}、${MCP_PATH} 与 ${WATCH_PATH}（WebSocket）` } }, { status: 404 });
 
 export function buildMcpServer(context: ToolContext): McpServer {
-    const server = new McpServer({ name: 'telegram', version: '0.3.0' });
+    const server = new McpServer({ name: 'telegram', version: '0.4.0' }, { instructions: buildInstructions(context.voiceFile) });
 
     for (const register of [registerReadTools, registerTopicTools, registerChatTools, registerWriteTools, registerFileTools, registerFolderTools, registerDialogTools, registerProfileTools, registerMediaTools, registerChannelTools, registerMemberTools, registerInviteTools, registerForumTools, registerButtonTools, registerInlineTools]) {
         register(server, context);

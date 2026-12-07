@@ -1,6 +1,6 @@
 {
     "name": "telegram-mcp",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "A local daemon that lets Claude Code read, search, send and watch your own Telegram account over MCP",
     "license": "MIT",
     "private": true,
@@ -12,6 +12,7 @@
         "serve": "bun src/main.ts",
         "service:install": "bun src/service.ts install",
         "service:uninstall": "bun src/service.ts uninstall",
+        "style-eval": "bun scripts/style-eval.ts",
         "typecheck": "tsc --noEmit && effect-tsgo diagnostics --project tsconfig.json --strict",
         "test": "bun test"
     },

@@ -72,7 +72,9 @@ The agent records the install directory and the Bun path; reinstall it after upd
 
 `user.session` in the state directory is your account's login: never share it. Credentials saved with `bun run configure` stay in the config file. If you supply them only through `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`, `service:install` writes them into the launchd plist (mode 0600), because launchd does not inherit your shell environment.
 
-To make Claude write in your own style, copy `skills/telegram/voice.md` to `~/.config/telegram-mcp/voice.md` and edit it. The `telegram` skill reads it before sending, and its rules (including whether to ask before sending and whether to watch for replies automatically) override the defaults.
+To make Claude write in your own style, copy `skills/telegram/voice.md` to `~/.config/telegram-mcp/voice.md` and edit it. The `telegram` skill reads it before sending, and its rules (including whether to ask before sending and whether to watch for replies automatically) override the defaults. The server also puts the resolved `voice.md` path, the machine's time zone and the hardest style rules in its MCP `instructions`.
+
+Sending is not blocked by style, only flagged: `send_message`, `send_file` (caption) and `edit_message` add a `style_warnings` array to the result when the text is too long, uses stiff phrasing, UTC times, markdown and similar, so the agent can fix it with `edit_message`. `send_message` rejects the same text (15 or more characters, whitespace ignored) sent to the same chat and topic within 60 seconds with `INVALID_INPUT`; `bun run style-eval` compares agent-sent and hand-typed messages with the same checks.
 
 ## Tools
 

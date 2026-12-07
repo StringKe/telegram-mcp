@@ -76,7 +76,9 @@ skill 可以把 `skills/telegram` 链进 `~/.claude/skills/telegram`。
 | `inbox.sqlite` | `get_new_messages` 读的事件表，以及补收用的各会话已入库最大消息 id 与水位 |
 | `daemon.log` | 单行 JSON 日志 |
 
-个人口吻：`skills/telegram/voice.md` 是中性的默认写法。把它复制到 `~/.config/telegram-mcp/voice.md` 按自己的习惯改，`telegram` skill 发消息前会先读它，里面的规则优先（包括发之前要不要先问、发出提问后要不要自动盯回复）。
+个人口吻：`skills/telegram/voice.md` 是中性的默认写法。把它复制到 `~/.config/telegram-mcp/voice.md` 按自己的习惯改，`telegram` skill 发消息前会先读它，里面的规则优先（包括发之前要不要先问、发出提问后要不要自动盯回复）。MCP server 的 `instructions` 里也带着解析后的 `voice.md` 路径、本机时区和最硬的几条口吻规则。
+
+口吻只提醒不拦截：`send_message`、`send_file`（说明文字）、`edit_message` 在文本太长、书面腔、带 UTC 时刻、markdown 痕迹等情形下，会在返回里加 `style_warnings` 数组，代理按它改了再发，已发出的用 `edit_message` 改。`send_message` 在同一会话（含话题）60 秒内再发同样的文本（去空白后不少于 15 字）会直接回 `INVALID_INPUT`，不调 Telegram，要改用 `edit_message`；定时消息不受此限。`bun run style-eval` 用同一套检查对比代发与本人手打的消息（`--blind` 出盲测表）。
 
 ## HTTP 路由
 
@@ -106,7 +108,7 @@ skill 可以把 `skills/telegram` 链进 `~/.claude/skills/telegram`。
 | `get_chat_members` | 群成员 |
 | `add_chat_members` | 以本人身份把用户或机器人加进群，只加普通成员，返回没加进去的成员 |
 | `resolve` | 把用户名、手机号、链接解析成会话；没加入的邀请链接给出预览（名称、人数） |
-| `send_message` | 发文本：markdown / html 富文本（粗体、链接、引用块、剧透、会员表情等）、回复并引用原文一段、发到话题、静默、定时、链接预览开关与位置、私聊消息特效；`keep_line_breaks` 保留段内换行 |
+| `send_message` | 发文本：markdown / html 富文本（粗体、链接、引用块、剧透、会员表情等）、回复并引用原文一段、发到话题、静默、定时、链接预览开关与位置、私聊消息特效；`keep_line_breaks` 保留段内换行；结果带口吻提醒 `style_warnings`，60 秒内同会话发同样内容被拒 |
 | `edit_message` | 改自己发的消息或媒体说明：`text` 整条换，`replace` 只换指定文字或链接地址，其余格式不动；`path` 把媒体消息里的图片、视频或文件换掉，消息 id 不变 |
 | `delete_messages` | 删除消息，默认对所有人删除 |
 | `forward_messages` | 转发消息，可转进话题、静默、定时，`hide_author` 不显示来源、`hide_caption` 去掉说明 |

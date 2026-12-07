@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Session } from './client.ts';
 import { pathsFor } from './config.ts';
 import { InboxStore } from './inbox.ts';
+import { RecentSends } from './recent-sends.ts';
 import { createApp, MCP_PATH } from './server.ts';
 
 export type RpcReply = { status: number; body: { result?: Record<string, unknown>; error?: unknown } };
@@ -12,7 +13,9 @@ export type RpcReply = { status: number; body: { result?: Record<string, unknown
 export function testApp() {
     const stateDir = join(tmpdir(), 'telegram-mcp-never-created');
     const inbox = new InboxStore(':memory:');
-    const app = createApp({ session: new Session(pathsFor(stateDir, join(stateDir, 'downloads')), inbox, 30), inbox, downloads: join(stateDir, 'downloads') });
+    const voiceFile = join(stateDir, 'voice.md');
+    const recent = new RecentSends();
+    const app = createApp({ session: new Session(pathsFor(stateDir, join(stateDir, 'downloads')), inbox, 30), inbox, downloads: join(stateDir, 'downloads'), voiceFile, recent });
     const state = { base: '', port: 0 };
 
     const start = (): void => {
@@ -45,5 +48,5 @@ export function testApp() {
         return JSON.parse(content[0]?.text ?? '{}');
     };
 
-    return { inbox, state, start, stop, rpc, tool };
+    return { inbox, recent, voiceFile, state, start, stop, rpc, tool };
 }

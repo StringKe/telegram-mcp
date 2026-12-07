@@ -5,8 +5,10 @@ import { z } from 'zod';
 import { parseChat, resolveChat } from '../chat.ts';
 import { TRANSFER } from '../client.ts';
 import { classifyStep, InvalidInput, PartiallyApplied } from '../errors.ts';
+import { EDIT_STYLE_POINTER, STYLE_POINTER } from '../instructions.ts';
+import { sendPlace } from '../recent-sends.ts';
 import { prepareText, replaceInText, SOURCE_LIMIT, type Replacement } from '../rich-text.ts';
-import { chatArg, messageIdArg, messageIdsArg, parseModeArg, respond, toId, topicIdArg, withChat, withTopics, type Register } from './common.ts';
+import { chatArg, messageIdArg, messageIdsArg, parseModeArg, respond, toId, topicIdArg, withChat, withStyleWarnings, withTopics, type Register } from './common.ts';
 import { buildMedia, CAPTION_LIMIT, expandHome, prepareFile, PREMIUM_CAPTION_LIMIT, renderedLength } from './files.ts';
 import { copyBatches, effectId, forwardOptions, forwardScheduleArg, keepLineBreaksArg, lineBreakProblem, replyProblem, scheduleArg, scheduleParams, silentArg, uncopyable } from './send-options.ts';
 import { sendTarget } from './topics.ts';
@@ -21,7 +23,7 @@ export const registerWriteTools: Register = (server, context) => {
         'send_message',
         {
             description:
-                '以本人账号发一条文本消息，返回发出的消息。对方看到的就是本人发的，发之前确认内容与会话。富文本用 parse_mode（粗体、链接、引用、剧透、会员表情等）。开了话题的群里传 topic_id 发到这个话题；同时传 reply_to_id 时回复那条消息，它必须在这个话题里。传 quote_offset 指定引用的是原文里的第几处。传 comment_to（频道帖的 id，chat 是那个频道）会把消息发成这条帖子下的评论，评论落在频道绑定的讨论群里，返回的是讨论群里的那条消息。传 schedule 时成为定时消息，到点才发，返回的消息带 scheduled: true，用 list_scheduled、delete_scheduled 管理',
+                '以本人账号发一条文本消息，返回发出的消息。对方看到的就是本人发的，发之前确认内容与会话。富文本用 parse_mode（粗体、链接、引用、剧透、会员表情等）。开了话题的群里传 topic_id 发到这个话题；同时传 reply_to_id 时回复那条消息，它必须在这个话题里。传 quote_offset 指定引用的是原文里的第几处。传 comment_to（频道帖的 id，chat 是那个频道）会把消息发成这条帖子下的评论，评论落在频道绑定的讨论群里，返回的是讨论群里的那条消息。传 schedule 时成为定时消息，到点才发，返回的消息带 scheduled: true，用 list_scheduled、delete_scheduled 管理。' + STYLE_POINTER + '；60 秒内同一会话发同样的内容（不少于 15 字）会被拒，要改用 edit_message',
             inputSchema: z.object({
                 chat: chatArg,
                 text: z.string().min(1).max(SOURCE_LIMIT).describe('消息文本，去掉格式标记后最多 4096 字'),
@@ -58,24 +60,38 @@ export const registerWriteTools: Register = (server, context) => {
                 return respond(Effect.fail(content));
             }
 
-            return respond(
-                withChat(context, 'write', chat, async (tg, peer) => {
-                    const target = await sendTarget(context, tg, peer, topic_id, reply_to_id);
-                    const sent = await tg.sendText(peer, content, {
-                        silent,
-                        disableWebPreview: !link_preview,
-                        invertMedia: link_preview_above,
-                        ...target,
-                        ...timing,
-                        ...(quote === undefined ? {} : { quote: { text: quote } }),
-                        ...(quote_offset === undefined ? {} : { quoteOffset: quote_offset }),
-                        ...(comment_to === undefined ? {} : { commentTo: toId(comment_to) }),
-                        ...(effect === undefined ? {} : { effect: await effectId(tg, effect) }),
-                    });
-                    const [view] = await withTopics(context, tg, [sent]);
+            const claim = schedule === undefined ? context.recent.claim(chat, sendPlace(topic_id, reply_to_id, comment_to), text) : undefined;
 
-                    return view;
-                }),
+            if (claim?.duplicate === true) {
+                return respond(Effect.fail(new InvalidInput({ detail: '60 秒内已发过同样的内容，要改就用 edit_message' })));
+            }
+
+            const release = claim?.duplicate === false ? claim.release : undefined;
+
+            return respond(
+                withStyleWarnings(
+                    Effect.tapError(
+                        withChat(context, 'write', chat, async (tg, peer) => {
+                            const target = await sendTarget(context, tg, peer, topic_id, reply_to_id);
+                            const sent = await tg.sendText(peer, content, {
+                                silent,
+                                disableWebPreview: !link_preview,
+                                invertMedia: link_preview_above,
+                                ...target,
+                                ...timing,
+                                ...(quote === undefined ? {} : { quote: { text: quote } }),
+                                ...(quote_offset === undefined ? {} : { quoteOffset: quote_offset }),
+                                ...(comment_to === undefined ? {} : { commentTo: toId(comment_to) }),
+                                ...(effect === undefined ? {} : { effect: await effectId(tg, effect) }),
+                            });
+                            const [view] = await withTopics(context, tg, [sent]);
+
+                            return view;
+                        }),
+                        (error) => Effect.sync(() => (error._tag === 'OutcomeUnknown' ? undefined : release?.())),
+                    ),
+                    text,
+                ),
             );
         },
     );
@@ -84,7 +100,7 @@ export const registerWriteTools: Register = (server, context) => {
         'edit_message',
         {
             description:
-                '改一条自己发的已发出消息的文本，或媒体消息的说明文字，返回改后的消息；还没发出的定时消息不能用它改。两种改法二选一：text 整条换成新内容（格式按 parse_mode）；replace 只把原消息里的指定文字或链接地址换掉，其余文字、emoji、换行和格式原样保留，改旧帖里的链接用这个。传 path 会把媒体消息的图片、视频或文件换成本机文件（消息 id、浏览数、回应保留），这时 text 或 replace 改的是说明文字，都不传则说明文字保持原样；文本消息不能换成媒体，相册里的某一条可以单独换',
+                '改一条自己发的已发出消息的文本，或媒体消息的说明文字，返回改后的消息；还没发出的定时消息不能用它改。两种改法二选一：text 整条换成新内容（格式按 parse_mode）；replace 只把原消息里的指定文字或链接地址换掉，其余文字、emoji、换行和格式原样保留，改旧帖里的链接用这个。传 path 会把媒体消息的图片、视频或文件换成本机文件（消息 id、浏览数、回应保留），这时 text 或 replace 改的是说明文字，都不传则说明文字保持原样；文本消息不能换成媒体，相册里的某一条可以单独换。' + EDIT_STYLE_POINTER,
             inputSchema: z.object({
                 chat: chatArg,
                 id: messageIdArg,
@@ -133,37 +149,40 @@ export const registerWriteTools: Register = (server, context) => {
             }
 
             return respond(
-                withChat(context, 'write', chat, async (tg, peer) => {
-                    const original = await ownMessage(tg, peer, id);
-                    // 只换媒体（没给 text 与 replace）时说明文字保持原样。
-                    const next = content !== undefined ? { content, preview: true } : replace === undefined ? { content: original.textWithEntities, preview: original.media?.type === 'webpage' } : replacedText(original, replace);
-                    const preview = link_preview ?? next.preview;
-                    // 不传 invertMedia 时 Telegram 会把「预览在上方」清掉，所以默认带上原消息的设置。
-                    const above = link_preview_above ?? original.invertMedia;
+                withStyleWarnings(
+                    withChat(context, 'write', chat, async (tg, peer) => {
+                        const original = await ownMessage(tg, peer, id);
+                        // 只换媒体（没给 text 与 replace）时说明文字保持原样。
+                        const next = content !== undefined ? { content, preview: true } : replace === undefined ? { content: original.textWithEntities, preview: original.media?.type === 'webpage' } : replacedText(original, replace);
+                        const preview = link_preview ?? next.preview;
+                        // 不传 invertMedia 时 Telegram 会把「预览在上方」清掉，所以默认带上原消息的设置。
+                        const above = link_preview_above ?? original.invertMedia;
 
-                    if (file === undefined) {
-                        const [edited] = await withTopics(context, tg, [await tg.editMessage({ chatId: peer, message: toId(id), text: next.content, disableWebPreview: !preview, invertMedia: above })]);
+                        if (file === undefined) {
+                            const [edited] = await withTopics(context, tg, [await tg.editMessage({ chatId: peer, message: toId(id), text: next.content, disableWebPreview: !preview, invertMedia: above })]);
 
-                        return edited;
-                    }
+                            return edited;
+                        }
 
-                    if (original.media === null || original.media.type === 'webpage') {
-                        throw new InvalidInput({ detail: '这条消息不是媒体消息，不能换成媒体；删掉重发，或用 send_file 另发一条' });
-                    }
+                        if (original.media === null || original.media.type === 'webpage') {
+                            throw new InvalidInput({ detail: '这条消息不是媒体消息，不能换成媒体；删掉重发，或用 send_file 另发一条' });
+                        }
 
-                    await captionFits(tg, next.content);
+                        await captionFits(tg, next.content);
 
-                    // 与 send_file 同一套规则：按扩展名选类型、探测尺寸时长、检查图片上限。
-                    const { media, cleanup } = await buildMedia(file, { as_document, spoiler, caption: next.content });
+                        // 与 send_file 同一套规则：按扩展名选类型、探测尺寸时长、检查图片上限。
+                        const { media, cleanup } = await buildMedia(file, { as_document, spoiler, caption: next.content });
 
-                    try {
-                        const [edited] = await withTopics(context, tg, [await tg.editMessage({ chatId: peer, message: toId(id), media, invertMedia: above })]);
+                        try {
+                            const [edited] = await withTopics(context, tg, [await tg.editMessage({ chatId: peer, message: toId(id), media, invertMedia: above })]);
 
-                        return edited;
-                    } finally {
-                        cleanup();
-                    }
-                }, file === undefined ? {} : TRANSFER),
+                            return edited;
+                        } finally {
+                            cleanup();
+                        }
+                    }, file === undefined ? {} : TRANSFER),
+                    text,
+                ),
             );
         },
     );

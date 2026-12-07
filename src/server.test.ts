@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
+import { Effect } from 'effect';
+
+import { localTimeZone } from './instructions.ts';
 import { HEALTH_PATH } from './server.ts';
+import { withStyleWarnings } from './tools/common.ts';
 import { testApp } from './test-app.ts';
 
 const TOOLS = [
@@ -72,6 +76,24 @@ beforeAll(() => {
 
 afterAll(() => daemon.stop());
 
+describe('withStyleWarnings', () => {
+    const run = (effect: ReturnType<typeof withStyleWarnings>) => Effect.runPromise(effect);
+
+    test('命中时在返回的对象里加 style_warnings，原有字段不动', async () => {
+        const result = (await run(withStyleWarnings(Effect.succeed({ id: '1', text: 'x' }), '你好，麻烦看下，谢谢'))) as Record<string, unknown>;
+
+        expect(result).toMatchObject({ id: '1', text: 'x' });
+        expect(Array.isArray(result['style_warnings']) && result['style_warnings'].length > 0).toBe(true);
+    });
+
+    test('没命中、没有文本、返回值不是对象时原样返回', async () => {
+        expect(await run(withStyleWarnings(Effect.succeed({ id: '1' }), '好了'))).toEqual({ id: '1' });
+        expect(await run(withStyleWarnings(Effect.succeed({ id: '1' }), undefined))).toEqual({ id: '1' });
+        expect(await run(withStyleWarnings(Effect.succeed(null), '你好，麻烦看下，谢谢'))).toBeNull();
+        expect(await run(withStyleWarnings(Effect.succeed([1]), '你好，麻烦看下，谢谢'))).toEqual([1]);
+    });
+});
+
 describe('MCP over HTTP', () => {
     test(`initialize 后 tools/list 列出全部 ${TOOLS.length} 个工具`, async () => {
         const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
@@ -83,6 +105,48 @@ describe('MCP over HTTP', () => {
         const tools: { name: string }[] = Array.isArray(list.body.result?.['tools']) ? list.body.result['tools'] : [];
 
         expect(tools.map((tool) => tool.name).toSorted()).toEqual(TOOLS);
+    });
+
+    test('initialize 的 instructions 带 voice.md 路径与本机时区', async () => {
+        const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+        const instructions = String(init.body.result?.['instructions']);
+        const { zone, offset } = localTimeZone();
+
+        expect(instructions).toContain(daemon.voiceFile);
+        expect(instructions).toContain(`${zone}（${offset}）`);
+        expect(instructions).toContain('date 都是 UTC');
+        expect(instructions).toContain('style_warnings');
+    });
+
+    test.each(['send_message', 'send_file', 'edit_message'])('%s 的 description 末尾指向 voice.md 与 style_warnings', async (name) => {
+        const list = await rpc('tools/list', {}, { 'mcp-protocol-version': '2025-06-18' });
+        const tools: { name: string; description: string }[] = Array.isArray(list.body.result?.['tools']) ? list.body.result['tools'] : [];
+        const description = tools.find((tool) => tool.name === name)?.description ?? '';
+
+        expect(description).toContain('写法按 voice.md');
+        expect(description).toContain('style_warnings');
+    });
+
+    test('60 秒内同一会话的同样内容在连 Telegram 之前被拒，换会话、短文本、定时消息放行', async () => {
+        const text = '这通其实接通了，是页面显示错了，我在改';
+        const blocked = { error: { code: 'INVALID_INPUT', message: '60 秒内已发过同样的内容，要改就用 edit_message' } };
+
+        daemon.recent.claim('me', undefined, text);
+
+        expect(await daemon.tool('send_message', { chat: 'me', text })).toEqual(blocked);
+        expect(await daemon.tool('send_message', { chat: 'me', text: `${text}\n\n` })).toEqual(blocked);
+        expect(await daemon.tool('send_message', { chat: 'other', text })).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
+        expect(await daemon.tool('send_message', { chat: 'me', text, topic_id: '5' })).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
+        expect(await daemon.tool('send_message', { chat: 'me', text, schedule: new Date(Date.now() + 86_400_000).toISOString() })).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
+        daemon.recent.claim('me', undefined, '好了');
+        expect(await daemon.tool('send_message', { chat: 'me', text: '好了' })).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
+    });
+
+    test('发送失败后撤掉占位，同样的内容可以重试', async () => {
+        const text = '重试的这条内容不少于十五个字吧吧吧';
+
+        expect(await daemon.tool('send_message', { chat: 'retry', text })).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
+        expect(await daemon.tool('send_message', { chat: 'retry', text })).toMatchObject({ error: { code: 'NOT_LOGGED_IN' } });
     });
 
     test('未登录时工具回 isError 与登录提示，不崩', async () => {

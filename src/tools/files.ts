@@ -8,10 +8,11 @@ import { z } from 'zod';
 
 import { TRANSFER } from '../client.ts';
 import { InvalidInput } from '../errors.ts';
+import { STYLE_POINTER } from '../instructions.ts';
 import { describe } from '../log.ts';
 import { photoProblem, probeMedia, type MediaInfo } from '../probe.ts';
 import { prepareText, SOURCE_LIMIT } from '../rich-text.ts';
-import { chatArg, messageIdArg, parseModeArg, respond, toId, topicIdArg, withChat, withTopics, type Register } from './common.ts';
+import { chatArg, messageIdArg, parseModeArg, respond, toId, topicIdArg, withChat, withStyleWarnings, withTopics, type Register } from './common.ts';
 import { effectId, scheduleArg, scheduleParams, silentArg } from './send-options.ts';
 import { sendTarget } from './topics.ts';
 
@@ -53,7 +54,7 @@ export const registerFileTools: Register = (server, context) => {
         'send_file',
         {
             description:
-                '以本人账号发送本机文件。path 发一个，paths 发 2 到 10 个组成相册（说明文字挂在第一个上）。按扩展名决定怎么发：jpg、png、webp 发成图片（显示成大图，最大 10 MB，宽加高不超过 10000、长宽比不超过 20，超限时报错，改传 as_document），mp4、mov 等发成视频，gif 发成动画，mp3、m4a、flac 等发成音乐，其余发成文件；as_document 为 true 时全部按原文件发。装了 ffprobe 时会读出视频的时长和宽高、音乐的时长和标题歌手一起带上，没装就不带。voice 为 true 时把 .ogg、.opus、.m4a 发成语音消息，video_note 为 true 时把 .mp4、.mov 发成圆形视频（要求正方形、不超过 60 秒、不能带说明文字），这两项都只能发一个文件。说明文字可用 parse_mode 带格式。开了话题的群里传 topic_id 发到这个话题；同时传 reply_to_id 时回复那条消息，它必须在这个话题里',
+                '以本人账号发送本机文件。path 发一个，paths 发 2 到 10 个组成相册（说明文字挂在第一个上）。按扩展名决定怎么发：jpg、png、webp 发成图片（显示成大图，最大 10 MB，宽加高不超过 10000、长宽比不超过 20，超限时报错，改传 as_document），mp4、mov 等发成视频，gif 发成动画，mp3、m4a、flac 等发成音乐，其余发成文件；as_document 为 true 时全部按原文件发。装了 ffprobe 时会读出视频的时长和宽高、音乐的时长和标题歌手一起带上，没装就不带。voice 为 true 时把 .ogg、.opus、.m4a 发成语音消息，video_note 为 true 时把 .mp4、.mov 发成圆形视频（要求正方形、不超过 60 秒、不能带说明文字），这两项都只能发一个文件。说明文字可用 parse_mode 带格式。开了话题的群里传 topic_id 发到这个话题；同时传 reply_to_id 时回复那条消息，它必须在这个话题里。说明文字只写一句短的，' + STYLE_POINTER,
             inputSchema: z.object({
                 chat: chatArg,
                 path: z.string().min(1).optional().describe('本机文件的绝对路径，可用 ~/ 开头'),
@@ -126,34 +127,37 @@ export const registerFileTools: Register = (server, context) => {
             }
 
             return respond(
-                withChat(context, 'write', chat, async (tg, peer) => {
-                    const text = wide === undefined ? undefined : await checkedCaption(tg, caption ?? '', parse_mode, wide);
-                    const target = await sendTarget(context, tg, peer, topic_id, reply_to_id);
-                    // 交给 mtcute 的是流而不是路径：路径会原样成为对方看到的文件名，暴露本机目录。
-                    const streams: ReadStream[] = [];
+                withStyleWarnings(
+                    withChat(context, 'write', chat, async (tg, peer) => {
+                        const text = wide === undefined ? undefined : await checkedCaption(tg, caption ?? '', parse_mode, wide);
+                        const target = await sendTarget(context, tg, peer, topic_id, reply_to_id);
+                        // 交给 mtcute 的是流而不是路径：路径会原样成为对方看到的文件名，暴露本机目录。
+                        const streams: ReadStream[] = [];
 
-                    try {
-                        const medias = prepared.map((item, index) => {
-                            const stream = createReadStream(item.file);
+                        try {
+                            const medias = prepared.map((item, index) => {
+                                const stream = createReadStream(item.file);
 
-                            streams.push(stream);
+                                streams.push(stream);
 
-                            return toMedia(item, stream, { spoiler, caption: index === 0 ? text : undefined });
-                        });
-                        const options = { silent, ...target, ...timing };
-                        const sent =
-                            medias.length === 1 && medias[0] !== undefined
-                                ? [await tg.sendMedia(peer, medias[0], { ...options, invert: caption_above, ...(effect === undefined ? {} : { effect: await effectId(tg, effect) }) })]
-                                : await tg.sendMediaGroup(peer, medias, { ...options, invertMedia: caption_above });
-                        const views = await withTopics(context, tg, sent);
+                                return toMedia(item, stream, { spoiler, caption: index === 0 ? text : undefined });
+                            });
+                            const options = { silent, ...target, ...timing };
+                            const sent =
+                                medias.length === 1 && medias[0] !== undefined
+                                    ? [await tg.sendMedia(peer, medias[0], { ...options, invert: caption_above, ...(effect === undefined ? {} : { effect: await effectId(tg, effect) }) })]
+                                    : await tg.sendMediaGroup(peer, medias, { ...options, invertMedia: caption_above });
+                            const views = await withTopics(context, tg, sent);
 
-                        return paths === undefined ? views[0] : { messages: views };
-                    } finally {
-                        for (const stream of streams) {
-                            stream.destroy();
+                            return paths === undefined ? views[0] : { messages: views };
+                        } finally {
+                            for (const stream of streams) {
+                                stream.destroy();
+                            }
                         }
-                    }
-                }, TRANSFER),
+                    }, TRANSFER),
+                    caption,
+                ),
             );
         },
     );

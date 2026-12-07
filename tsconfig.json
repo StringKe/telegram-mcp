@@ -17,5 +17,5 @@
         "skipLibCheck": true,
         "plugins": [{ "name": "@effect/language-service" }]
     },
-    "include": ["src/**/*.ts"]
+    "include": ["src/**/*.ts", "scripts/**/*.ts"]
 }

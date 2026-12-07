@@ -9,9 +9,11 @@ import { errorBody, type Intent, type ToolError } from '../errors.ts';
 import { toMessage } from '../format.ts';
 import type { InboxStore } from '../inbox.ts';
 import { describe, log } from '../log.ts';
+import type { RecentSends } from '../recent-sends.ts';
+import { styleWarnings } from '../style-lint.ts';
 import type { NamedMessage } from '../topics.ts';
 
-export type ToolContext = Readonly<{ session: Session; inbox: InboxStore; downloads: string }>;
+export type ToolContext = Readonly<{ session: Session; inbox: InboxStore; downloads: string; voiceFile: string; recent: RecentSends }>;
 
 export type Register = (server: McpServer, context: ToolContext) => void;
 
@@ -92,6 +94,13 @@ export function withChats<A>(context: ToolContext, intent: Intent, chats: readon
     }
 
     return context.session.call(intent, async (tg) => run(tg, await Promise.all(refs.map((ref) => resolveChat(tg, ref)))), options);
+}
+
+/** 口吻检查只提醒：命中时在返回的对象里加 style_warnings，没命中不加；不改变其他字段。 */
+export function withStyleWarnings(effect: Effect.Effect<unknown, ToolError>, text: string | undefined): Effect.Effect<unknown, ToolError> {
+    const warnings = text === undefined ? [] : styleWarnings(text);
+
+    return warnings.length === 0 ? effect : Effect.map(effect, (result) => (typeof result === 'object' && result !== null && !Array.isArray(result) ? { ...result, style_warnings: warnings } : result));
 }
 
 export async function respond(effect: Effect.Effect<unknown, ToolError>): Promise<CallToolResult> {

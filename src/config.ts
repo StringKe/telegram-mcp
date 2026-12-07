@@ -8,6 +8,8 @@ export class CredentialsInvalid extends Schema.TaggedError<CredentialsInvalid>()
 
 export type Credentials = Readonly<{ apiId: number; apiHash: string }>;
 
+export const configDirectory: Config.Config<string> = Config.String('TELEGRAM_CONFIG_DIR').pipe(Config.withDefault(join(homedir(), '.config', 'telegram-mcp')));
+
 export type Paths = Readonly<{ stateDir: string; session: string; inbox: string; log: string; downloads: string }>;
 
 export const pathsFor = (stateDir: string, downloads: string): Paths => ({
@@ -25,14 +27,16 @@ export class Settings extends Context.Service<Settings>()('telegram/Settings', {
         const downloads = yield* Config.String('TELEGRAM_DOWNLOAD_DIR').pipe(Config.withDefault(join(homedir(), 'Downloads', 'telegram')));
         const retentionDays = yield* Config.schema(Schema.Int.check(Schema.isGreaterThan(0)), 'TELEGRAM_INBOX_RETENTION_DAYS').pipe(Config.withDefault(30));
 
-        return { port, paths: pathsFor(stateDir, downloads), retentionDays } as const;
+        const configDir = yield* configDirectory;
+
+        return { port, paths: pathsFor(stateDir, downloads), retentionDays, voiceFile: join(configDir, 'voice.md') } as const;
     }),
 }) {
     static readonly layer = Layer.effect(this, this.make);
 }
 
 export const credentialsFile: Effect.Effect<string, Config.ConfigError> = Effect.gen(function* () {
-    const dir = yield* Config.String('TELEGRAM_CONFIG_DIR').pipe(Config.withDefault(join(homedir(), '.config', 'telegram-mcp')));
+    const dir = yield* configDirectory;
 
     return join(dir, 'config.json');
 });
